@@ -4,6 +4,7 @@ import 'repositorio.dart';
 import 'services/api_cliente.dart';
 import 'services/atendimento_api_service.dart';
 import 'services/disponibilidade_api_service.dart';
+import 'services/escala_mensal_api_service.dart';
 import 'services/paciente_api_service.dart';
 
 /// Implementação real: tudo vem do backend do grupo (e dele para o banco).
@@ -16,6 +17,7 @@ class RepositorioApi extends RokuzenRepository {
   final AtendimentoApiService _atendimentosApi = AtendimentoApiService();
   final DisponibilidadeApiService _disponibilidadesApi =
       DisponibilidadeApiService();
+  final EscalaMensalApiService _escalaMensalApi = EscalaMensalApiService();
 
   Terapeuta? _terapeuta;
   bool _escalaCarregada = false;
@@ -103,7 +105,8 @@ class RepositorioApi extends RokuzenRepository {
     // Expediente de cada dia (escala da Rokuzen) de 3 meses atrás até
     // 6 meses à frente. Sem escala, o app usa o turno padrão.
     final hoje = soData(DateTime.now());
-    final escala = await _ler<Map<DateTime, (int, int)>?>(
+    final escala = await _ler<
+        ({Map<DateTime, (int, int)> turnos, Set<DateTime> folgas})?>(
       () => _atendimentosApi.buscarEscala(
         terapeutaId: t.id,
         inicio: somarDias(hoje, -90),
@@ -116,7 +119,7 @@ class RepositorioApi extends RokuzenRepository {
     // A terapeuta pode ter saído enquanto a escala carregava.
     if (!identical(_terapeuta, t)) return _terapeuta ?? t;
     _escalaCarregada = true;
-    _terapeuta = t.comEscala(escala);
+    _terapeuta = t.comEscala(escala.turnos, escala.folgas);
     return _terapeuta!;
   }
 
@@ -211,7 +214,27 @@ class RepositorioApi extends RokuzenRepository {
     return List.of(lista);
   }
 
+  @override
+  Future<({EscalaMensal? definida, EscalaMensal? sugestao})> buscarEscalaMensal(
+      int ano, int mes) {
+    return _ler(
+      () => _escalaMensalApi.buscar(_terapeutaId, ano, mes),
+      (definida: null, sugestao: null),
+    );
+  }
+
   // -------------------------------------------------------------- gravação
+
+  @override
+  Future<EscalaMensal> salvarEscalaMensal(EscalaMensal escala) async {
+    final salva =
+        await _escalaMensalApi.salvar(_terapeutaId, escala, DateTime.now());
+    // Recarrega o expediente (Início, Agenda e Perfil mostram a nova escala).
+    _escalaCarregada = false;
+    _carregandoEscala = null;
+    notifyListeners();
+    return salva;
+  }
 
   @override
   Future<void> alterarStatus(

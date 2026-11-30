@@ -4,8 +4,8 @@ import 'package:dotenv/dotenv.dart';
 
 /// Tabelas próprias do Rokuzen Connect.
 ///
-/// O banco da Rokuzen não tem onde guardar a disponibilidade particular da
-/// terapeuta, o status de cada atendimento (iniciado, concluído...), a foto
+/// O banco da Rokuzen não tem onde guardar a escala que a terapeuta escolhe
+/// para cada mês, a disponibilidade particular, o status de cada atendimento (iniciado, concluído...), a foto
 /// de perfil nem quais pacientes a terapeuta cadastrou pelo app. Em vez de
 /// alterar as tabelas originais, o app usa tabelas novas com o prefixo
 /// `app_`.
@@ -60,6 +60,19 @@ abstract final class Migracoes {
       inicio SMALLINT NOT NULL,
       fim SMALLINT NOT NULL,
       PRIMARY KEY (usr_ukey)
+    )
+    ''',
+    '''
+    CREATE TABLE IF NOT EXISTS app_escala_mensal (
+      usr_ukey VARCHAR(20) NOT NULL,
+      ano SMALLINT NOT NULL,
+      mes TINYINT NOT NULL,
+      inicio SMALLINT NOT NULL,
+      fim SMALLINT NOT NULL,
+      dias_semana VARCHAR(20) NOT NULL,
+      dias VARCHAR(100) NOT NULL,
+      atualizado_em TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (usr_ukey, ano, mes)
     )
     ''',
     '''

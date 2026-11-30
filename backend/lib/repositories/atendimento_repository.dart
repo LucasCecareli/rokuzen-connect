@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:backend/config/database.dart';
 import 'package:backend/repositories/admin_repository.dart';
+import 'package:backend/repositories/escala_mensal_repository.dart';
 
 class AtendimentoRepository {
   Future<List<Map<String, dynamic>>> listarAtendimentos({
@@ -277,6 +278,35 @@ class AtendimentoRepository {
           atual['unidade'] ??= unidade;
         }
       }
+      // A escala que o terapeuta escolheu para o mês (aba Disponibilidade)
+      // vale acima de tudo: dias fora dela são folga.
+      final de = DateTime.tryParse(inicio.trim());
+      final ate = DateTime.tryParse(fim.trim());
+      if (de != null && ate != null) {
+        final mensais = await EscalaMensalRepository.doPeriodo(
+            connection, terapeutaId.trim(), de, ate);
+        for (final m in mensais) {
+          for (var dia = 1; dia <= m.diasNoMes; dia++) {
+            final d = DateTime(m.ano, m.mes, dia);
+            if (d.isBefore(DateTime(de.year, de.month, de.day)) ||
+                !d.isBefore(ate)) {
+              continue;
+            }
+            final chave = d.toIso8601String().substring(0, 10);
+            final turno = m.turnoDe(d);
+            final unidade = porDia[chave]?['unidade'];
+            porDia[chave] = turno == null
+                ? {'data': chave, 'folga': true}
+                : {
+                    'data': chave,
+                    'inicio': turno.$1,
+                    'fim': turno.$2,
+                    'unidade': unidade,
+                  };
+          }
+        }
+      }
+
       // Dias sem escala lançada: usa a escala do cadastro do terapeuta
       // (definida pelo administrador), se houver.
       final cadastro = await connection.execute(
@@ -287,8 +317,6 @@ class AtendimentoRepository {
         final r = cadastro.rows.first;
         final escala = EscalaTerapeuta.doBanco(
             r.colByName('dias'), r.colByName('inicio'), r.colByName('fim'));
-        final de = DateTime.tryParse(inicio.trim());
-        final ate = DateTime.tryParse(fim.trim());
         if (escala != null && de != null && ate != null) {
           for (var d = DateTime(de.year, de.month, de.day);
               d.isBefore(ate);

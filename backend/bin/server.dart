@@ -6,6 +6,7 @@ import 'package:backend/repositories/admin_repository.dart';
 import 'package:backend/repositories/atendimento_repository.dart';
 import 'package:backend/repositories/cliente_repository.dart';
 import 'package:backend/repositories/disponibilidade_repository.dart';
+import 'package:backend/repositories/escala_mensal_repository.dart';
 import 'package:backend/repositories/paciente_repository.dart';
 import 'package:backend/services/auth_service.dart';
 import 'package:backend/services/fidelidade_service.dart';
@@ -147,6 +148,7 @@ Future<void> _iniciar() async {
   final disponibilidadeRepository = DisponibilidadeRepository();
   final adminRepository = AdminRepository();
   final clienteRepository = ClienteRepository(adminRepo: adminRepository);
+  final escalaMensalRepository = EscalaMensalRepository();
 
   // Tabelas próprias do app (disponibilidade e status dos atendimentos).
   try {
@@ -275,6 +277,40 @@ Future<void> _iniciar() async {
         fim: fim,
       );
       return _ok({'escala': dias});
+    });
+  });
+
+  /// Escala que o terapeuta escolheu para um mês (turno e dias).
+  /// GET /terapeutas/<id>/escala-mensal?ano=2026&mes=12
+  router.get('/terapeutas/<id>/escala-mensal', (Request request, String id) {
+    return _protegido('buscar escala mensal de $id', () async {
+      final q = request.url.queryParameters;
+      final ano = int.tryParse(q['ano'] ?? '');
+      final mes = int.tryParse(q['mes'] ?? '');
+      if (ano == null || mes == null || mes < 1 || mes > 12) {
+        return _erro(400, 'Informe os parâmetros ano e mes.');
+      }
+      return _ok(await escalaMensalRepository.buscar(id, ano, mes));
+    });
+  });
+
+  /// PUT /terapeutas/<id>/escala-mensal
+  /// {"ano": 2026, "mes": 12, "inicio": 780, "fim": 1140,
+  ///  "diasSemana": [1,2,3,4,5], "dias": [1,2,3,...], "hoje": "2026-11-30"}
+  router.put('/terapeutas/<id>/escala-mensal', (Request request, String id) {
+    return _protegido('salvar escala mensal de $id', () async {
+      final body = await _corpo(request);
+      final escala = EscalaMensal.deJson(body);
+      if (escala == null) {
+        return _erro(400,
+            'Escala inválida. Escolha um dos turnos da Rokuzen e os dias.');
+      }
+      final salva = await escalaMensalRepository.salvar(
+        id,
+        escala,
+        _dataHora(body?['hoje']) ?? DateTime.now(),
+      );
+      return _ok({'escala': salva.paraJson()});
     });
   });
 

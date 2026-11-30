@@ -312,8 +312,10 @@ class _TelaAgendaState extends State<TelaAgenda> {
           ),
           LinhaInfo(
             icone: Icons.schedule_rounded,
-            texto: 'Expediente ${widget.terapeuta.turnoTexto(dia)} · '
-                '${widget.terapeuta.unidade}',
+            texto: widget.terapeuta.trabalhaEm(dia)
+                ? 'Expediente ${widget.terapeuta.turnoTexto(dia)} · '
+                    '${widget.terapeuta.unidade}'
+                : 'Folga · ${widget.terapeuta.unidade}',
           ),
         ]),
         if (lista.isEmpty) ...[

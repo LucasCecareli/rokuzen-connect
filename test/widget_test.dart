@@ -67,6 +67,31 @@ void main() {
           'Qui–sáb 10:00 – 16:00 · Dom 14:00 – 20:00');
     });
 
+    test('escala do mês: dias da semana, folgas e horas', () {
+      // Dezembro de 2026 começa numa terça.
+      final dias = EscalaMensal.diasDaSemana(2026, 12, {1, 2, 3, 4, 5});
+      expect(dias.length, 23);
+      final escala = EscalaMensal(
+        ano: 2026,
+        mes: 12,
+        turno: TurnoRokuzen.todos[1],
+        diasSemana: const {1, 2, 3, 4, 5},
+        dias: dias.difference({25}),
+      );
+      expect(escala.folgasExtras, [25]);
+      expect(escala.diasExtras, isEmpty);
+      expect(escala.horasNoMes, 22 * 6);
+      expect(escala.turnoDoDia(25), isNull);
+      expect(escala.turnoDoDia(1), (13 * 60, 19 * 60));
+    });
+
+    test('folga da escala aparece no expediente do dia', () {
+      final comFolga = mariana.comEscala({}, {DateTime(2026, 10, 2)});
+      expect(comFolga.trabalhaEm(DateTime(2026, 10, 2, 9)), isFalse);
+      expect(comFolga.turnoTexto(DateTime(2026, 10, 2)), 'Folga');
+      expect(comFolga.turnoTexto(DateTime(2026, 10, 1)), '10:00 – 16:00');
+    });
+
     test('adicional de Auriculoterapia entra na duração', () {
       final a = Atendimento(
         id: '1',
