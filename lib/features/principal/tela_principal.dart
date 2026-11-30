@@ -99,7 +99,8 @@ class _TelaPrincipalState extends State<TelaPrincipal> {
           builder: (_) => TelaPacientes(terapeuta: t, aoSair: widget.aoSair),
         ),
       ),
-      TelaDisponibilidade(terapeuta: t, aoSair: widget.aoSair),
+      TelaDisponibilidade(
+          terapeuta: t, aoSair: widget.aoSair, ativa: _aba == 3),
     ];
 
     final largo = ehTelaLarga(context);

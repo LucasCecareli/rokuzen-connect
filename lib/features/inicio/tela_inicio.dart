@@ -246,8 +246,9 @@ class _TelaInicioState extends State<TelaInicio> {
                       const SizedBox(height: 8),
                       LinhaInfo(
                         icone: Icons.schedule_rounded,
-                        texto:
-                            'Expediente ${widget.terapeuta.turnoTexto(hoje)}',
+                        texto: widget.terapeuta.trabalhaEm(hoje)
+                            ? 'Expediente ${widget.terapeuta.turnoTexto(hoje)}'
+                            : 'Folga hoje',
                       ),
                       const SizedBox(height: 8),
                       LinhaInfo(

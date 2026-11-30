@@ -59,6 +59,11 @@ abstract class RokuzenRepository extends ChangeNotifier {
   /// Disponibilidades para atendimentos particulares.
   Future<List<Disponibilidade>> buscarDisponibilidades();
 
+  /// Escala que o terapeuta escolheu para o mês ([definida], null se ainda
+  /// não escolheu) e uma [sugestao] para preencher o formulário.
+  Future<({EscalaMensal? definida, EscalaMensal? sugestao})> buscarEscalaMensal(
+      int ano, int mes);
+
   // -------------------------------------------------------------- gravação
   Future<void> alterarStatus(String atendimentoId, StatusAtendimento status);
 
@@ -70,6 +75,11 @@ abstract class RokuzenRepository extends ChangeNotifier {
   });
 
   Future<Paciente> editarPaciente(Paciente paciente);
+
+  /// Grava a escala do mês (turno e dias de trabalho). Lança exceção com a
+  /// mensagem do servidor se não for possível (ex.: atendimento marcado
+  /// num dia que virou folga).
+  Future<EscalaMensal> salvarEscalaMensal(EscalaMensal escala);
 
   Future<void> adicionarDisponibilidades(List<Disponibilidade> novas);
 
