@@ -60,8 +60,10 @@ class AtendimentoApiService {
     );
   }
 
-  /// Expediente de cada dia entre [inicio] e [fim] (fim exclusivo).
-  Future<Map<DateTime, (int, int)>> buscarEscala({
+  /// Expediente de cada dia entre [inicio] e [fim] (fim exclusivo) e os
+  /// dias de folga da escala do mês.
+  Future<({Map<DateTime, (int, int)> turnos, Set<DateTime> folgas})>
+      buscarEscala({
     required String terapeutaId,
     required DateTime inicio,
     required DateTime fim,
@@ -71,18 +73,25 @@ class AtendimentoApiService {
       {'inicio': _data(inicio), 'fim': _data(fim)},
     );
     final lista = dados['escala'];
-    final escala = <DateTime, (int, int)>{};
+    final turnos = <DateTime, (int, int)>{};
+    final folgas = <DateTime>{};
     if (lista is List) {
       for (final item in lista) {
         if (item is! Map) continue;
         final dia = DateTime.tryParse('${item['data']}');
+        if (dia == null) continue;
+        final chave = DateTime(dia.year, dia.month, dia.day);
+        if (item['folga'] == true) {
+          folgas.add(chave);
+          continue;
+        }
         final ini = item['inicio'];
         final f = item['fim'];
-        if (dia == null || ini is! int || f is! int || f <= ini) continue;
-        escala[DateTime(dia.year, dia.month, dia.day)] = (ini, f);
+        if (ini is! int || f is! int || f <= ini) continue;
+        turnos[chave] = (ini, f);
       }
     }
-    return escala;
+    return (turnos: turnos, folgas: folgas);
   }
 
   // ---------------------------------------------------------------------

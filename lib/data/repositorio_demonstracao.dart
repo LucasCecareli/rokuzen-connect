@@ -127,7 +127,49 @@ class RepositorioDemonstracao extends RokuzenRepository {
     return List.of(_disponibilidades);
   }
 
+  final Map<(int, int), EscalaMensal> _escalasMensais = {};
+
+  @override
+  Future<({EscalaMensal? definida, EscalaMensal? sugestao})> buscarEscalaMensal(
+      int ano, int mes) async {
+    final anterior = DateTime(ano, mes - 1, 1);
+    final base = _escalasMensais[(anterior.year, anterior.month)];
+    return (
+      definida: _escalasMensais[(ano, mes)],
+      sugestao: base == null
+          ? null
+          : EscalaMensal(
+              ano: ano,
+              mes: mes,
+              turno: base.turno,
+              diasSemana: base.diasSemana,
+              dias: EscalaMensal.diasDaSemana(ano, mes, base.diasSemana),
+            ),
+    );
+  }
+
   // ------------------------------------------- ações locais (só em memória)
+
+  @override
+  Future<EscalaMensal> salvarEscalaMensal(EscalaMensal escala) async {
+    _escalasMensais[(escala.ano, escala.mes)] = escala;
+    final turnos = Map.of(_terapeuta.escala);
+    final folgas = Set.of(_terapeuta.folgas);
+    for (var d = 1; d <= escala.diasNoMes; d++) {
+      final dia = DateTime(escala.ano, escala.mes, d);
+      final turno = escala.turnoDoDia(d);
+      if (turno == null) {
+        folgas.add(dia);
+        turnos.remove(dia);
+      } else {
+        folgas.remove(dia);
+        turnos[dia] = turno;
+      }
+    }
+    _terapeuta = _terapeuta.comEscala(turnos, folgas);
+    notifyListeners();
+    return escala;
+  }
 
   @override
   int novoId() => ++_ultimoId;

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:backend/config/database.dart';
+import 'package:backend/repositories/escala_mensal_repository.dart';
 
 /// Recusa de uma operação do administrador, com mensagem para a tela.
 class AdminRecusa implements Exception {
@@ -153,6 +154,7 @@ class AdminRepository {
   /// [duracao] minutos.
   ///
   /// Período de cada terapeuta, nesta ordem:
+  /// 0. a escala que o próprio terapeuta escolheu para o mês;
   /// 1. a escala do sistema (events) nesse dia;
   /// 2. a escala definida no cadastro do terapeuta (app_escala);
   /// 3. se a escala do sistema já cobre esse dia na unidade, quem não está
@@ -336,6 +338,9 @@ class AdminRepository {
 
     // Escala definida no cadastro do terapeuta pelo administrador.
     final escalasCadastro = await _escalasCadastro(connection);
+    // Escala que cada terapeuta escolheu para o mês (aba Disponibilidade).
+    final escalasMes =
+        await EscalaMensalRepository.doMesTodos(connection, dia.year, dia.month);
 
     final resultado = <({
       String id,
@@ -359,7 +364,16 @@ class AdminRepository {
       final aqui =
           turnosDia.where((e) => e.und == null || e.und == unidadeId).toList();
       final cadastro = escalasCadastro[t.id];
-      if (aqui.isNotEmpty) {
+      final doMes = escalasMes[t.id];
+      if (doMes != null) {
+        // 0) o terapeuta já escolheu a escala do mês: vale acima de tudo.
+        final turno = doMes.turnoDe(dia);
+        if (turno == null) {
+          motivo = 'Folga neste dia';
+        } else {
+          (ini, fim) = turno;
+        }
+      } else if (aqui.isNotEmpty) {
         ini = aqui.map((e) => e.ini).reduce((a, b) => a < b ? a : b);
         fim = aqui.map((e) => e.fim).reduce((a, b) => a > b ? a : b);
       } else if (turnosDia.isNotEmpty) {

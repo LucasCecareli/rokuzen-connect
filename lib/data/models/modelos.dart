@@ -60,6 +60,7 @@ class Terapeuta {
     required this.inicioTurno,
     required this.fimTurno,
     this.escala = const {},
+    this.folgas = const {},
   });
 
   final String id;
@@ -83,14 +84,26 @@ class Terapeuta {
   /// horário). Dias fora da escala usam o turno padrão.
   final Map<DateTime, (int, int)> escala;
 
-  Terapeuta comEscala(Map<DateTime, (int, int)> escala) => Terapeuta(
+  /// Dias de folga escolhidos pelo terapeuta na escala do mês.
+  final Set<DateTime> folgas;
+
+  Terapeuta comEscala(
+    Map<DateTime, (int, int)> escala, [
+    Set<DateTime> folgas = const {},
+  ]) =>
+      Terapeuta(
         id: id,
         nome: nome,
         unidade: unidade,
         inicioTurno: inicioTurno,
         fimTurno: fimTurno,
         escala: escala,
+        folgas: folgas,
       );
+
+  /// false nos dias de folga da escala do mês.
+  bool trabalhaEm(DateTime dia) =>
+      !folgas.contains(DateTime(dia.year, dia.month, dia.day));
 
   /// Turno do dia: o da escala, se houver; senão o padrão (no domingo,
   /// das 14h às 20h).
@@ -102,7 +115,9 @@ class Terapeuta {
         : (inicioTurno, fimTurno);
   }
 
+  /// "13:00 – 19:00" ou "Folga".
   String turnoTexto(DateTime dia) {
+    if (!trabalhaEm(dia)) return 'Folga';
     final (ini, fim) = turnoDe(dia);
     return '${horaDeMinutos(ini)} – ${horaDeMinutos(fim)}';
   }
@@ -129,6 +144,109 @@ class Terapeuta {
       return '$dias ${g.$3}';
     }).join(' · ');
   }
+}
+
+/// Turno padrão da Rokuzen que o terapeuta pode escolher no mês.
+class TurnoRokuzen {
+  const TurnoRokuzen(this.nome, this.inicio, this.fim);
+  final String nome;
+  final int inicio;
+  final int fim;
+
+  /// Manhã, tarde e noite (segunda a sábado).
+  static const todos = [
+    TurnoRokuzen('Manhã', 10 * 60, 16 * 60),
+    TurnoRokuzen('Tarde', 13 * 60, 19 * 60),
+    TurnoRokuzen('Noite', 16 * 60, 22 * 60),
+  ];
+
+  /// Domingo tem horário próprio na Rokuzen.
+  static const domingo = (14 * 60, 20 * 60);
+
+  static TurnoRokuzen? de(int inicio, int fim) {
+    for (final t in todos) {
+      if (t.inicio == inicio && t.fim == fim) return t;
+    }
+    return null;
+  }
+
+  int get horas => (fim - inicio) ~/ 60;
+  String get faixa => '${horaDeMinutos(inicio)} – ${horaDeMinutos(fim)}';
+}
+
+/// Escala que o terapeuta escolhe para um mês: o turno e os dias em que vai
+/// trabalhar. Os demais dias são folga.
+class EscalaMensal {
+  const EscalaMensal({
+    required this.ano,
+    required this.mes,
+    required this.turno,
+    required this.diasSemana,
+    required this.dias,
+  });
+
+  final int ano;
+  final int mes;
+  final TurnoRokuzen turno;
+
+  /// Dias da semana escolhidos (1 = segunda ... 7 = domingo).
+  final Set<int> diasSemana;
+
+  /// Dias do mês trabalhados (1 a 31).
+  final Set<int> dias;
+
+  int get diasNoMes => DateTime(ano, mes + 1, 0).day;
+
+  /// Dias do mês que caem nos dias da semana escolhidos.
+  static Set<int> diasDaSemana(int ano, int mes, Set<int> diasSemana) => {
+        for (var d = 1; d <= DateTime(ano, mes + 1, 0).day; d++)
+          if (diasSemana.contains(DateTime(ano, mes, d).weekday)) d,
+      };
+
+  bool trabalha(int dia) => dias.contains(dia);
+
+  /// Turno do dia do mês ou null se é folga.
+  (int, int)? turnoDoDia(int dia) {
+    if (!dias.contains(dia)) return null;
+    return DateTime(ano, mes, dia).weekday == DateTime.sunday
+        ? TurnoRokuzen.domingo
+        : (turno.inicio, turno.fim);
+  }
+
+  /// Total de horas no mês.
+  int get horasNoMes {
+    var minutos = 0;
+    for (final d in dias) {
+      final t = turnoDoDia(d);
+      if (t != null) minutos += t.$2 - t.$1;
+    }
+    return minutos ~/ 60;
+  }
+
+  /// Dias que seguem o padrão da semana, mas o terapeuta marcou folga.
+  List<int> get folgasExtras {
+    final padrao = diasDaSemana(ano, mes, diasSemana);
+    return [for (final d in padrao) if (!dias.contains(d)) d]..sort();
+  }
+
+  /// Dias fora do padrão da semana que o terapeuta incluiu.
+  List<int> get diasExtras {
+    final padrao = diasDaSemana(ano, mes, diasSemana);
+    return [for (final d in dias) if (!padrao.contains(d)) d]..sort();
+  }
+
+  EscalaMensal copyWith({
+    TurnoRokuzen? turno,
+    Set<int>? diasSemana,
+    Set<int>? dias,
+  }) =>
+      EscalaMensal(
+        ano: ano,
+        mes: mes,
+        turno: turno ?? this.turno,
+        diasSemana: diasSemana ?? this.diasSemana,
+        dias: dias ?? this.dias,
+      );
 }
 
 class Paciente {
