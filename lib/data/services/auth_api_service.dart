@@ -15,6 +15,12 @@ class AuthApiService {
     if (AppConfig.modoDemonstracao) {
       final l = login.trim().toLowerCase();
       if (l == 'admrokuzen') {
+        if (senha != 'adm123' && senha != 'rokuzen123') {
+          return {
+            'success': false,
+            'message': 'Login ou senha incorretos.',
+          };
+        }
         return {
           'success': true,
           'usuario': {
@@ -25,18 +31,56 @@ class AuthApiService {
           },
         };
       }
+      if (l == 'cliente.maua' ||
+          l == 'mariana.costa' ||
+          l == 'mariana' ||
+          l == 'mariana.costa@email.com' ||
+          l == 'cliente') {
+        if (senha != 'cliente123') {
+          return {
+            'success': false,
+            'message': 'Login ou senha incorretos.',
+          };
+        }
+        return {
+          'success': true,
+          'usuario': {
+            'id': 'DEMOCLI01',
+            'login': 'cliente.maua',
+            'nome': 'Mariana Costa',
+            'telefone': '(11) 98765-4321',
+            'email': 'mariana.costa@email.com',
+            'nascimento': '1992-05-14',
+            'foto': 'avatar:lotus',
+            'perfil': 'cliente',
+            'token': 'demo_token_mariana_costa',
+          },
+        };
+      }
+      if (l == 'mauateste') {
+        if (senha != 'teste123' && senha != 'demo123') {
+          return {
+            'success': false,
+            'message': 'Login ou senha incorretos.',
+          };
+        }
+        return {
+          'success': true,
+          'usuario': {
+            'id': 'MAUATESTE',
+            'login': 'mauateste',
+            'nome': 'Terapeuta Teste Maua',
+            'tipo': '3',
+            'unidadeId': '1',
+            'unidade': 'Golden Square',
+            'inicioTurno': 8 * 60,
+            'fimTurno': 18 * 60,
+          },
+        };
+      }
       return {
-        'success': true,
-        'usuario': {
-          'id': 'MAUATESTE',
-          'login': 'mauateste',
-          'nome': 'Terapeuta Teste Maua',
-          'tipo': '3',
-          'unidadeId': '1',
-          'unidade': 'Golden Square',
-          'inicioTurno': 9 * 60,
-          'fimTurno': 18 * 60,
-        },
+        'success': false,
+        'message': 'Login ou senha incorretos.',
       };
     }
 

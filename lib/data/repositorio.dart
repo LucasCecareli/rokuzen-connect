@@ -89,6 +89,6 @@ abstract class RokuzenRepository extends ChangeNotifier {
 /// Origem dos dados usada pelo app inteiro:
 /// - No modo normal (`DEMO_MODE=false`): consome o backend real (`RepositorioApi`).
 /// - No modo de demonstração offline (`--dart-define=DEMO_MODE=true`): usa `RepositorioDemonstracao`.
-final RokuzenRepository repositorio = AppConfig.modoDemonstracao
+RokuzenRepository repositorio = AppConfig.modoDemonstracao
     ? RepositorioDemonstracao()
     : RepositorioApi();

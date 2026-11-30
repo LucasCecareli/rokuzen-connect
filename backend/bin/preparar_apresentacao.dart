@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:backend/config/database.dart';
 import 'package:backend/config/migracoes.dart';
+import 'package:backend/services/fidelidade_service.dart';
 import 'package:dotenv/dotenv.dart';
 
 /// Script reutilizável de preparação e restauração do cenário de apresentação
@@ -84,7 +85,9 @@ Future<void> main(List<String> args) async {
   }
 
   final env = DotEnv()..load();
-  final allowDemoSeed = (env['ALLOW_DEMO_SEED'] ?? '').toLowerCase() == 'true';
+  final allowDemoSeed =
+      (env['ALLOW_DEMO_SEED'] ?? '').toLowerCase() == 'true' ||
+          Platform.environment['ALLOW_DEMO_SEED']?.toLowerCase() == 'true';
   final dbHost = (env['DB_HOST'] ?? '').toLowerCase();
   final ehBancoNuvemReal = dbHost.contains('tidbcloud.com') && !allowDemoSeed;
 
@@ -121,6 +124,7 @@ Future<void> main(List<String> args) async {
   } finally {
     await conn.close();
   }
+  exit(0);
 }
 
 const String _marcadorDemo = '[DEMO_IMT_2026]';
@@ -655,6 +659,12 @@ _CenarioApresentacao _construirCenario(DateTime momento) {
 
 Future<void> _limparDadosDemo(ConexaoBanco conn) async {
   await conn.execute(
+    "DELETE FROM app_fidelidade_movimento WHERE cli_ukey LIKE 'DEMOCLI%' OR atd_ukey LIKE 'DEMOATD_%'",
+  );
+  await conn.execute(
+    "DELETE FROM app_cliente_conta WHERE cli_ukey LIKE 'DEMOCLI%'",
+  );
+  await conn.execute(
     "DELETE FROM app_status_atendimento WHERE atd_ukey LIKE 'DEMOATD_%'",
   );
   await conn.execute(
@@ -688,6 +698,7 @@ Future<void> _aplicarCenario(
   DateTime momentoApresentacao,
   _CenarioApresentacao cenario,
 ) async {
+  final mapaTerapeutaIds = <String, String>{};
   for (final t in cenario.terapeutas) {
     final existe = await conn.execute(
       'SELECT usr_ukey FROM usr WHERE usr_ukey = :id OR usr_001_c = :login LIMIT 1',
@@ -696,6 +707,7 @@ Future<void> _aplicarCenario(
     final usrUkey = existe.rows.isNotEmpty
         ? (existe.rows.first.colByName('usr_ukey') ?? t.id)
         : t.id;
+    mapaTerapeutaIds[t.id] = usrUkey;
 
     if (existe.rows.isEmpty) {
       await conn.execute(
@@ -750,6 +762,8 @@ Future<void> _aplicarCenario(
     );
   }
 
+  final idMauaReal = mapaTerapeutaIds['MAUATESTE'] ?? 'MAUATESTE';
+
   for (final p in cenario.pacientes) {
     await conn.execute(
       '''
@@ -773,13 +787,29 @@ Future<void> _aplicarCenario(
     await conn.execute(
       '''
       INSERT IGNORE INTO app_paciente_terapeuta (cli_ukey, usr_ukey)
-      VALUES (:cli, 'MAUATESTE')
+      VALUES (:cli, :usr)
       ''',
-      {'cli': p.id},
+      {'cli': p.id, 'usr': idMauaReal},
     );
   }
 
+  // Conta de login do Perfil Cliente para Mariana Costa (DEMOCLI01 — login: cliente.maua)
+  final hashMariana = FidelidadeService.gerarHashSenha('cliente123');
+  await conn.execute(
+    '''
+    INSERT INTO app_cliente_conta (cli_ukey, login, senha_hash, foto)
+    VALUES ('DEMOCLI01', 'cliente.maua', :hash, 'avatar:lotus')
+    ON DUPLICATE KEY UPDATE
+      login = VALUES(login),
+      senha_hash = VALUES(senha_hash),
+      foto = VALUES(foto),
+      atualizado_em = CURRENT_TIMESTAMP
+    ''',
+    {'hash': hashMariana},
+  );
+
   for (final s in cenario.sessoes) {
+    final usrReal = mapaTerapeutaIds[s.terapeutaId] ?? s.terapeutaId;
     final tprUkey = await _buscarTprDaUnidade(
       conn,
       unidadeId: s.unidadeId,
@@ -805,7 +835,7 @@ Future<void> _aplicarCenario(
         'und': s.unidadeId,
         'cli': s.pacienteId,
         'tpr': tprUkey,
-        'usr': s.terapeutaId,
+        'usr': usrReal,
         'dur': s.duracaoMin,
         'ini': _fmtSql(s.inicio),
         'fim': _fmtSql(s.fim),
@@ -827,14 +857,30 @@ Future<void> _aplicarCenario(
       ''',
       {
         'id': s.id,
-        'usr': s.terapeutaId,
+        'usr': usrReal,
         'status': s.status,
         'iniciadoEm': s.iniciadoEm == null ? null : _fmtSql(s.iniciadoEm!),
       },
     );
+
+    if (s.pacienteId == 'DEMOCLI01' && s.status == 'concluido') {
+      await conn.execute(
+        '''
+        INSERT IGNORE INTO app_fidelidade_movimento
+          (cli_ukey, atd_ukey, tipo, selos, descricao)
+        VALUES
+          ('DEMOCLI01', :atd, 'credito', 1, :desc)
+        ''',
+        {
+          'atd': s.id,
+          'desc': 'Selo conquistado · ${s.notaDemo}',
+        },
+      );
+    }
   }
 
   for (final d in cenario.disponibilidades) {
+    final usrReal = mapaTerapeutaIds[d.terapeutaId] ?? d.terapeutaId;
     await conn.execute(
       '''
       INSERT INTO app_disponibilidade
@@ -843,7 +889,7 @@ Future<void> _aplicarCenario(
         (:usr, :data, :ini, :fim, :cliente)
       ''',
       {
-        'usr': d.terapeutaId,
+        'usr': usrReal,
         'data': _fmtData(d.data),
         'ini': d.inicioMin,
         'fim': d.fimMin,
