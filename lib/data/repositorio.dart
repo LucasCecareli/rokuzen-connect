@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
 
+import '../core/app_config.dart';
 import 'models/modelos.dart';
 import 'repositorio_api.dart';
+import 'repositorio_demonstracao.dart';
 
 /// Contrato de acesso aos dados do app.
 ///
@@ -84,6 +86,9 @@ abstract class RokuzenRepository extends ChangeNotifier {
   int novoId();
 }
 
-/// Origem dos dados usada pelo app inteiro: o backend do grupo.
-/// (Para apresentar sem servidor, troque por `RepositorioDemonstracao()`.)
-final RokuzenRepository repositorio = RepositorioApi();
+/// Origem dos dados usada pelo app inteiro:
+/// - No modo normal (`DEMO_MODE=false`): consome o backend real (`RepositorioApi`).
+/// - No modo de demonstração offline (`--dart-define=DEMO_MODE=true`): usa `RepositorioDemonstracao`.
+final RokuzenRepository repositorio = AppConfig.modoDemonstracao
+    ? RepositorioDemonstracao()
+    : RepositorioApi();

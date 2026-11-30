@@ -31,6 +31,7 @@ backend/.env
 .pub-cache/
 .pub/
 /build/
+backend/build/
 /coverage/
 
 # Symbolication related

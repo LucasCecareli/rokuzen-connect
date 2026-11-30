@@ -613,12 +613,13 @@ Future<void> _iniciar() async {
       .addMiddleware(adminMiddleware(adminRepository))
       .addHandler(router.call);
 
-  // Por padrão só este computador acessa o backend. Para testar no iPhone
-  // pela rede (Safari), coloque SERVER_HOST=0.0.0.0 no .env.
+  // Por padrão só este computador acessa o backend (127.0.0.1). Para testar
+  // em celulares na mesma rede Wi-Fi (PWA/App), defina SERVER_HOST=0.0.0.0 no .env.
   final env = DotEnv()..load();
   final host = env['SERVER_HOST'] ?? '127.0.0.1';
+  final port = int.tryParse(env['SERVER_PORT'] ?? '') ?? 8081;
 
-  final server = await shelf_io.serve(handler, host, 8081);
+  final server = await shelf_io.serve(handler, host, port);
 
   print(
     'Servidor rodando em '

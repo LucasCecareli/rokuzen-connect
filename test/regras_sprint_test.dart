@@ -98,7 +98,7 @@ bool validarIntervaloHorario(DateTime inicio, DateTime fim) {
 bool verificarSobreposicaoHorario(
   DateTime novoInicio,
   DateTime novoFim,
-  List> horariosExistentes,
+  List<Map<String, DateTime>> horariosExistentes,
 ) {
   for (final h in horariosExistentes) {
     final inicioExistente = h['inicio']!;
@@ -283,7 +283,7 @@ void main() {
     });
 
     test('14. Não deve permitir cadastro de horários sobrepostos na mesma data', () {
-      final existentes = >[
+      final existentes = <Map<String, DateTime>>[
         {
           'inicio': DateTime(2026, 11, 20, 14, 0),
           'fim': DateTime(2026, 11, 20, 15, 0),

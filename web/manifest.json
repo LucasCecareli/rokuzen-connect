@@ -1,12 +1,12 @@
 {
-    "name": "rokuzen_connect",
-    "short_name": "rokuzen_connect",
+    "name": "Rokuzen Connect",
+    "short_name": "Rokuzen Connect",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "background_color": "#FAF8F4",
+    "theme_color": "#4A6B16",
+    "description": "Rokuzen Connect — Gestão de atendimentos, agenda, pacientes e disponibilidade.",
+    "orientation": "any",
     "prefer_related_applications": false,
     "icons": [
         {
