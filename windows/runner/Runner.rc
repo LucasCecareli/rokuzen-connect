@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "br.com.rokuzen" "\0"
-            VALUE "FileDescription", "rokuzen_connect" "\0"
+            VALUE "FileDescription", "Rokuzen Connect" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "rokuzen_connect" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 br.com.rokuzen. All rights reserved." "\0"
             VALUE "OriginalFilename", "rokuzen_connect.exe" "\0"
-            VALUE "ProductName", "rokuzen_connect" "\0"
+            VALUE "ProductName", "Rokuzen Connect" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

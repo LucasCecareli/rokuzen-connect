@@ -1,4 +1,4 @@
-import '../lib/config/database.dart';
+import 'package:backend/config/database.dart';
 
 Future<void> main() async {
   try {

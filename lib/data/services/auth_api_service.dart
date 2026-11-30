@@ -1,30 +1,45 @@
 
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../../core/app_config.dart';
+
 class AuthApiService {
-  static String get baseUrl {
-    if (kIsWeb) {
-      // No navegador, o backend fica no mesmo computador que serve o app.
-      // Assim o teste pelo Safari do iPhone (http://<IPv4>:8080) também
-      // encontra o backend em http://<IPv4>:8081.
-      final host = Uri.base.host.isEmpty ? '127.0.0.1' : Uri.base.host;
-      return 'http://$host:8081';
-    }
-
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      return 'http://10.0.2.2:8081';
-    }
-
-    return 'http://127.0.0.1:8081';
-  }
+  static String get baseUrl => AppConfig.apiBaseUrl;
 
   Future<Map<String, dynamic>> autenticar({
     required String login,
     required String senha,
   }) async {
+    if (AppConfig.modoDemonstracao) {
+      final l = login.trim().toLowerCase();
+      if (l == 'admrokuzen') {
+        return {
+          'success': true,
+          'usuario': {
+            'id': 'ADMROKUZEN',
+            'login': 'admrokuzen',
+            'nome': 'Administrador Rokuzen',
+            'perfil': 'admin',
+          },
+        };
+      }
+      return {
+        'success': true,
+        'usuario': {
+          'id': 'MAUATESTE',
+          'login': 'mauateste',
+          'nome': 'Terapeuta Teste Maua',
+          'tipo': '3',
+          'unidadeId': '1',
+          'unidade': 'Golden Square',
+          'inicioTurno': 9 * 60,
+          'fimTurno': 18 * 60,
+        },
+      };
+    }
+
     try {
       final response = await http
           .post(
