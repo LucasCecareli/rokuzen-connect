@@ -11,7 +11,7 @@
   ![Dart](https://img.shields.io/badge/Dart-3.11+-0175C2?logo=dart&logoColor=white)
   ![Shelf](https://img.shields.io/badge/Backend-Dart%20Shelf-00B4AB?logo=dart&logoColor=white)
   ![TiDB / MySQL](https://img.shields.io/badge/Database-TiDB%20Cloud%20%2F%20MySQL-4479A1?logo=mysql&logoColor=white)
-  ![Tests](https://img.shields.io/badge/Testes-40%2F40%20Aprovados-4A6B16)
+  ![Tests](https://img.shields.io/badge/Testes-64%2F64%20Aprovados-4A6B16)
 </div>
 
 ---
@@ -97,8 +97,32 @@ Desenvolver o **Rokuzen Connect**, uma solução composta por um aplicativo mult
 - **Gestão Geral de Pacientes:**
   - Busca global na base `cli`, cadastro, edição e exclusão protegida contra agendamentos futuros.
 
-### 2.3. Perfil Cliente *(Em Implementação / Próxima Etapa)*
-> A arquitetura de roteamento em `lib/main.dart` (`enum _Area`), o ambiente de demonstração e os endpoints de catálogo/agenda/histórico do backend já estão estruturados para contemplar o perfil **Cliente** (autoagendamento, consulta de horários, histórico pessoal e programa de fidelidade a cada 8 sessões pagas concluídas).
+### 2.3. Perfil Cliente e Programa Clube Rokuzen
+- **Autenticação e Segurança:**
+  - Login integrado na tela unificada do app via tabela satélite `app_cliente_conta` (senhas armazenadas com hash `PBKDF2-HMAC-SHA256` de 10.000 iterações e sal aleatório);
+  - Autorização de todas as rotas `/cliente/*` protegida por **token assinado (`HMAC-SHA256`)** via `clienteMiddleware` (o backend extrai o `cli_ukey` exclusivamente da assinatura do token, impedindo acesso a dados de outros clientes).
+- **Início (Espaço do Cliente):**
+  - Saudação personalizada com data por extenso e mensagem de bem-estar;
+  - Card de resumo do **Clube Rokuzen** (`7 de 8 selos`, barra de progresso e atalho rápido);
+  - Card de **Próxima Sessão** (ou **Sessão em Andamento**) com serviço, horário, unidade, terapeuta e folha de detalhes;
+  - Botão de destaque *"Agendar nova sessão"*.
+- **Agendar Sessão (Autoagendamento Integrado):**
+  - Fluxo em 5 etapas reutilizando o catálogo oficial e a disponibilidade real dos terapeutas:
+    1. Unidade Rokuzen;
+    2. Serviço, duração e opção de **Combo Auriculoterapia (+10 min)** na Reflexologia Podal;
+    3. Seleção de data futura;
+    4. Escolha de terapeuta e horário livre em tempo real;
+    5. Revisão com opção de aplicar **Recompensa Clube Rokuzen (8 selos → R\$ 0,00)** e confirmação sincronizada com a agenda do Terapeuta e painel do Administrador.
+- **Meu Histórico:**
+  - Filtros rápidos (*Todas*, *Próximas*, *Concluídas* e *Canceladas*);
+  - Indicação de sessões gratuitas e selos conquistados (`+1 selo Clube Rokuzen`);
+  - Botão *"Agendar novamente"* (pré-seleciona o serviço) e cancelamento de sessões futuras com confirmação e **devolução automática única dos 8 selos** caso tenha utilizado recompensa.
+- **Selos de Fidelidade — Clube Rokuzen:**
+  - Cartão digital verde escuro (`#365329`) com **8 espaços circulares** em duas linhas de quatro;
+  - Regras auditáveis no backend (`app_fidelidade_movimento` com constraint única `(atd_ukey, tipo)`): cada sessão paga concluída gera 1 selo; a cada 8 selos, libera 1 sessão gratuita em qualquer serviço; preserva selos excedentes; sessões gratuitas, futuras, canceladas ou com falta não geram selos;
+  - Histórico auditável de créditos (`+1`), resgates (`-8`) e estornos (`+8`).
+- **Meu Perfil:**
+  - Edição de nome, telefone, e-mail e foto/avatar ilustrado, além de logout seguro.
 
 ---
 
@@ -123,6 +147,16 @@ Desenvolver o **Rokuzen Connect**, uma solução composta por um aplicativo mult
 | Agenda Semanal (Desktop) | Painel do Administrador — Agendamentos |
 | :---: | :---: |
 | <img src="docs/screenshots/agenda_semana_desktop.png" width="440" alt="Agenda Semana Desktop" /> | <img src="docs/screenshots/admin_agendamentos_desktop.png" width="440" alt="Admin Agendamentos Desktop" /> |
+
+### Visão do Perfil Cliente e Clube Rokuzen
+
+| Início do Cliente (Mobile) | Agendar Sessão (Mobile) | Histórico do Cliente (Mobile) | Cartão Clube Rokuzen (Mobile) |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/screenshots/cliente_inicio_mobile.png" width="210" alt="Início Cliente Mobile" /> | <img src="docs/screenshots/cliente_agendar_mobile.png" width="210" alt="Agendar Cliente Mobile" /> | <img src="docs/screenshots/cliente_historico_mobile.png" width="210" alt="Histórico Cliente Mobile" /> | <img src="docs/screenshots/cliente_fidelidade_mobile.png" width="210" alt="Clube Rokuzen Mobile" /> |
+
+| Espaço do Cliente — Visão Desktop |
+| :---: |
+| <img src="docs/screenshots/cliente_inicio_desktop.png" width="720" alt="Início Cliente Desktop" /> |
 
 ---
 
@@ -196,6 +230,8 @@ Definidas em `backend/lib/config/migracoes.dart`:
 - `app_paciente_terapeuta`: Vínculo entre pacientes recém-cadastrados pelo app e a terapeuta responsável (`cli_ukey`, `usr_ukey`, `criado_em`).
 - `app_escala`: Escala semanal padrão definida pelo administrador no cadastro do terapeuta (`usr_ukey`, `dias`, `inicio`, `fim`).
 - `app_admin`: Identificadores de usuários com permissão administrativa (`usr_ukey`).
+- `app_cliente_conta`: Credenciais de acesso do perfil Cliente (`cli_ukey`, `login` único, `senha_hash` em `PBKDF2-HMAC-SHA256`, `foto`, timestamps).
+- `app_fidelidade_movimento`: Razão auditável e idempotente de selos do **Clube Rokuzen** (`id`, `cli_ukey`, `atd_ukey`, `tipo` em `credito | resgate | estorno`, `selos`, `descricao`, `criado_em`, com chave única `(atd_ukey, tipo)`).
 
 ---
 
@@ -404,8 +440,10 @@ dart test
 | :--- | :--- | :---: | :---: |
 | **Frontend — Regras de Sprint (US01 a US09)** | `test/regras_sprint_test.dart` | 15 | **15/15 Aprovados** |
 | **Frontend — Formatadores, Turnos e Repositório** | `test/widget_test.dart` | 10 | **10/10 Aprovados** |
-| **Backend — Regras de Negócio e Validações** | `backend/test/backend_test.dart` | 15 | **15/15 Aprovados** |
-| **Análise Estática (`flutter analyze`)** | `lib/` e `test/` | — | **0 erros / 0 avisos** |
+| **Frontend — Fluxo Integrado Cliente / Terapeuta / Admin** | `test/cliente_demo_fluxo_test.dart` | 7 | **7/7 Aprovados** |
+| **Backend — Regras de Negócio e Validações (US01 a US09)** | `backend/test/backend_test.dart` | 15 | **15/15 Aprovados** |
+| **Backend — Autenticação Cliente, Token HMAC e Clube Rokuzen** | `backend/test/cliente_fidelidade_test.dart` | 17 | **17/17 Aprovados** |
+| **Análise Estática (`flutter analyze` / `dart analyze`)** | `lib/`, `test/` e `backend/` | — | **0 erros** |
 
 ---
 

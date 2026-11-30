@@ -5,6 +5,7 @@ import '../../data/models/modelos.dart';
 import '../../data/repositorio.dart';
 import '../../data/services/admin_api_service.dart';
 import '../../data/services/auth_api_service.dart';
+import '../../data/services/cliente_api_service.dart';
 import '../../data/services/login_preferences_service.dart';
 import '../../core/app_text.dart';
 import '../../widgets/campos.dart';
@@ -22,8 +23,12 @@ class TelaLogin extends StatefulWidget {
     super.key,
     required this.aoEntrar,
     required this.aoEntrarAdmin,
+    this.aoEntrarCliente,
   });
   final VoidCallback aoEntrar;
+
+  /// Login do cliente (Clube Rokuzen): abre a área do Cliente.
+  final VoidCallback? aoEntrarCliente;
 
   /// Login do administrador (admrokuzen): abre a área de administração.
   final VoidCallback aoEntrarAdmin;
@@ -150,6 +155,25 @@ class _TelaLoginState extends State<TelaLogin> {
           _senha.clear();
           setState(() => _estado = _Estado.sucesso);
           widget.aoEntrarAdmin();
+          return;
+        }
+        if (usuario is Map<String, dynamic> &&
+            usuario['perfil'] == 'cliente' &&
+            widget.aoEntrarCliente != null) {
+          SessaoClienteAtiva.entrar(
+            id: '${usuario['id']}',
+            nome: usuario['nome']?.toString() ?? 'Cliente',
+            token: usuario['token']?.toString() ?? '',
+            login: usuario['login']?.toString(),
+            telefone: usuario['telefone']?.toString(),
+            email: usuario['email']?.toString(),
+            nascimento: usuario['nascimento']?.toString(),
+            foto: usuario['foto']?.toString(),
+          );
+          if (!mounted) return;
+          _senha.clear();
+          setState(() => _estado = _Estado.sucesso);
+          widget.aoEntrarCliente!();
           return;
         }
         if (usuario is Map<String, dynamic>) {

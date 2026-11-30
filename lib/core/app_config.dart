@@ -78,5 +78,9 @@ abstract final class AppConfig {
 }
 
 /// Data e hora atuais do app (respeita o modo de demonstração).
+/// Relógio injetável (somente testes): fixa o `agora()` do app.
+DateTime? agoraSobrescrito;
+
 DateTime agora() =>
-    AppConfig.modoDemonstracao ? AppConfig.agoraDemonstracao : DateTime.now();
+    agoraSobrescrito ??
+    (AppConfig.modoDemonstracao ? AppConfig.agoraDemonstracao : DateTime.now());

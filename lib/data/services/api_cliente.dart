@@ -20,9 +20,14 @@ abstract final class ApiCliente {
   /// Id do administrador logado (enviado nas rotas /admin/*).
   static String? adminId;
 
+  /// Token assinado do cliente logado (enviado nas rotas /cliente/*).
+  static String? clienteToken;
+
   static Map<String, String> get _cabecalhos => {
         'Content-Type': 'application/json',
         'X-Admin-Id': ?adminId,
+        if (clienteToken != null && clienteToken!.isNotEmpty)
+          'Authorization': 'Bearer $clienteToken',
       };
 
   static Uri _uri(String caminho, [Map<String, String>? query]) =>

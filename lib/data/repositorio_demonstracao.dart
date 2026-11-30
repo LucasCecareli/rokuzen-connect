@@ -22,7 +22,58 @@ class RepositorioDemonstracao extends RokuzenRepository {
   final List<Paciente> _pacientes = [];
   final List<Atendimento> _atendimentos = [];
   final List<Disponibilidade> _disponibilidades = [];
+  final Set<String> _atendimentosGratuitos = {};
+  final List<({int id, String atendimentoId, String tipo, int selos, String descricao, DateTime data})>
+      _movimentosRecompensa = [];
   int _ultimoId = 1000;
+
+  List<Atendimento> get todosAtendimentos => List.unmodifiable(_atendimentos);
+  List<Paciente> get todosPacientes => List.unmodifiable(_pacientes);
+  bool ehAtendimentoGratuito(String atendimentoId) =>
+      _atendimentosGratuitos.contains(atendimentoId);
+  List<({int id, String atendimentoId, String tipo, int selos, String descricao, DateTime data})>
+      get movimentosRecompensa => List.unmodifiable(_movimentosRecompensa);
+
+  void registrarAtendimentoDemonstracao(
+    Atendimento novo, {
+    bool gratuito = false,
+  }) {
+    _atendimentos.add(novo);
+    if (gratuito) {
+      _atendimentosGratuitos.add(novo.id);
+      _movimentosRecompensa.add((
+        id: novoId(),
+        atendimentoId: novo.id,
+        tipo: 'resgate',
+        selos: -8,
+        descricao: 'Resgate de sessão gratuita · ${novo.servico.nome}',
+        data: agora(),
+      ));
+    }
+    notifyListeners();
+  }
+
+  void cancelarAtendimentoDemonstracao(String atendimentoId) {
+    final i = _atendimentos.indexWhere((a) => a.id == atendimentoId);
+    if (i < 0) return;
+    final atual = _atendimentos[i];
+    _atendimentos[i] = atual.comStatus(StatusAtendimento.cancelado);
+    final teveResgate = _movimentosRecompensa
+        .any((m) => m.atendimentoId == atendimentoId && m.tipo == 'resgate');
+    final jaEstornou = _movimentosRecompensa
+        .any((m) => m.atendimentoId == atendimentoId && m.tipo == 'estorno');
+    if (teveResgate && !jaEstornou) {
+      _movimentosRecompensa.add((
+        id: novoId(),
+        atendimentoId: atendimentoId,
+        tipo: 'estorno',
+        selos: 8,
+        descricao: 'Estorno de 8 selos (cancelamento · ${atual.servico.nome})',
+        data: agora(),
+      ));
+    }
+    notifyListeners();
+  }
 
   Terapeuta _terapeuta = const Terapeuta(
     id: 'MAUATESTE',

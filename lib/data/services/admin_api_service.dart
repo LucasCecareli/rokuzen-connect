@@ -1,4 +1,6 @@
 import '../models/modelos.dart';
+import '../repositorio.dart';
+import '../repositorio_demonstracao.dart';
 import 'api_cliente.dart';
 
 // =====================================================================
@@ -155,7 +157,20 @@ class PacienteAdmin {
 // =====================================================================
 
 class AdminApiService {
+  RepositorioDemonstracao? get _demo =>
+      repositorio is RepositorioDemonstracao
+          ? repositorio as RepositorioDemonstracao
+          : null;
+
   Future<List<UnidadeAdmin>> unidades({bool todas = false}) async {
+    if (_demo != null) {
+      return const [
+        UnidadeAdmin(id: '1', nome: Unidades.goldenSquare),
+        UnidadeAdmin(id: '2', nome: Unidades.grandPlaza),
+        UnidadeAdmin(id: '3', nome: Unidades.moocaPlaza),
+        UnidadeAdmin(id: '4', nome: Unidades.westPlaza),
+      ];
+    }
     final dados = await ApiCliente.get(
         '/admin/unidades', {if (todas) 'todas': '1'});
     return [
@@ -165,6 +180,48 @@ class AdminApiService {
   }
 
   Future<List<ServicoAdmin>> servicos() async {
+    if (_demo != null) {
+      return const [
+        ServicoAdmin(
+          id: 'quick',
+          nome: 'Quick Massage',
+          opcoes: [
+            OpcaoServico(duracao: 15, preco: 55.0),
+            OpcaoServico(duracao: 30, preco: 88.0),
+          ],
+        ),
+        ServicoAdmin(
+          id: 'maca',
+          nome: 'Maca',
+          opcoes: [
+            OpcaoServico(duracao: 30, preco: 120.0),
+            OpcaoServico(duracao: 45, preco: 170.0),
+            OpcaoServico(duracao: 60, preco: 208.0),
+            OpcaoServico(duracao: 90, preco: 308.0),
+            OpcaoServico(duracao: 120, preco: 400.0),
+          ],
+        ),
+        ServicoAdmin(
+          id: 'reflexologia',
+          nome: 'Reflexologia Podal',
+          opcoes: [
+            OpcaoServico(duracao: 20, preco: 88.0),
+            OpcaoServico(duracao: 30, preco: 105.0),
+            OpcaoServico(duracao: 40, preco: 125.0),
+            OpcaoServico(duracao: 60, preco: 169.0),
+          ],
+          combo: OpcaoServico(duracao: 10, preco: 50.0),
+          nomeCombo: 'Auriculoterapia - Combo',
+        ),
+        ServicoAdmin(
+          id: 'auriculoterapia',
+          nome: 'Auriculoterapia',
+          opcoes: [
+            OpcaoServico(duracao: 10, preco: 72.0),
+          ],
+        ),
+      ];
+    }
     final dados = await ApiCliente.get('/admin/servicos');
     return [
       for (final s in _lista(dados['servicos']))
@@ -198,6 +255,33 @@ class AdminApiService {
     required int duracao,
     required DateTime agora,
   }) async {
+    final demo = _demo;
+    if (demo != null) {
+      final d = DateTime(dia.year, dia.month, dia.day);
+      final ocupados = demo.todosAtendimentos.where((a) =>
+          a.inicio.year == d.year &&
+          a.inicio.month == d.month &&
+          a.inicio.day == d.day &&
+          !a.status.inativo);
+      final horarios = <(int, bool)>[];
+      for (var m = 9 * 60; m + duracao <= 18 * 60; m += 60) {
+        final ini = d.add(Duration(minutes: m));
+        final fim = ini.add(Duration(minutes: duracao));
+        final conflito =
+            ocupados.any((o) => o.inicio.isBefore(fim) && o.fim.isAfter(ini));
+        final passou = !ini.isAfter(agora);
+        horarios.add((m, !conflito && !passou));
+      }
+      return [
+        AgendaTerapeuta(
+          id: 'MAUATESTE',
+          nome: 'Terapeuta Teste Maua',
+          inicio: 8 * 60,
+          fim: 18 * 60,
+          horarios: horarios,
+        ),
+      ];
+    }
     final dados = await ApiCliente.get('/admin/agenda-terapeutas', {
       'unidade': unidadeId,
       'data': _data(dia),
@@ -226,6 +310,41 @@ class AdminApiService {
     String? unidadeId,
     required DateTime agora,
   }) async {
+    final demo = _demo;
+    if (demo != null) {
+      final nomeUnidade = switch (unidadeId) {
+        '1' => Unidades.goldenSquare,
+        '2' => Unidades.grandPlaza,
+        '3' => Unidades.moocaPlaza,
+        '4' => Unidades.westPlaza,
+        _ => null,
+      };
+      final itens = demo.todosAtendimentos.where((a) {
+        final mesmoD = a.inicio.year == dia.year &&
+            a.inicio.month == dia.month &&
+            a.inicio.day == dia.day;
+        if (!mesmoD) return false;
+        if (nomeUnidade != null && a.unidade != nomeUnidade) return false;
+        return true;
+      }).toList()
+        ..sort((a, b) => a.inicio.compareTo(b.inicio));
+      return [
+        for (final a in itens)
+          AgendamentoAdmin(
+            id: a.id,
+            inicio: a.inicio,
+            fim: a.fim,
+            duracao: a.duracaoTotal,
+            paciente: a.pacienteNome,
+            terapeuta: 'Terapeuta Teste Maua',
+            servico: a.adicionalAuriculo > 0
+                ? '${a.servico.nome} + Auriculoterapia'
+                : a.servico.nome,
+            unidade: a.unidade,
+            status: a.status,
+          ),
+      ];
+    }
     final dados = await ApiCliente.get('/admin/agendamentos', {
       'data': _data(dia),
       'unidade': ?unidadeId,
@@ -277,6 +396,11 @@ class AdminApiService {
   }
 
   Future<void> cancelar(String agendamentoId) async {
+    final demo = _demo;
+    if (demo != null) {
+      demo.cancelarAtendimentoDemonstracao(agendamentoId);
+      return;
+    }
     await ApiCliente.put(
       '/admin/agendamentos/${Uri.encodeComponent(agendamentoId)}/cancelar',
       const {},

@@ -1,4 +1,6 @@
 import 'package:backend/config/database.dart';
+import 'package:backend/services/fidelidade_service.dart';
+import 'package:dotenv/dotenv.dart';
 
 /// Tabelas próprias do Rokuzen Connect.
 ///
@@ -79,6 +81,32 @@ abstract final class Migracoes {
       PRIMARY KEY (usr_ukey)
     )
     ''',
+    '''
+    CREATE TABLE IF NOT EXISTS app_cliente_conta (
+      cli_ukey VARCHAR(20) NOT NULL,
+      login VARCHAR(60) NOT NULL,
+      senha_hash VARCHAR(255) NOT NULL,
+      foto MEDIUMTEXT NULL,
+      criado_em TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+      atualizado_em TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      PRIMARY KEY (cli_ukey),
+      UNIQUE KEY uk_app_cliente_login (login)
+    )
+    ''',
+    '''
+    CREATE TABLE IF NOT EXISTS app_fidelidade_movimento (
+      id INT NOT NULL AUTO_INCREMENT,
+      cli_ukey VARCHAR(20) NOT NULL,
+      atd_ukey VARCHAR(20) NOT NULL,
+      tipo VARCHAR(20) NOT NULL,
+      selos SMALLINT NOT NULL,
+      descricao VARCHAR(200) NOT NULL,
+      criado_em TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (id),
+      UNIQUE KEY uk_app_fid_atd_tipo (atd_ukey, tipo),
+      KEY idx_app_fid_cliente (cli_ukey, criado_em)
+    )
+    ''',
   ];
 
   /// Usuário administrador usado nos testes e na apresentação.
@@ -88,6 +116,18 @@ abstract final class Migracoes {
     senha: 'adm123',
     nome: 'Administrador Rokuzen',
     email: 'admrokuzen@adm.com',
+  );
+
+  /// Cliente fictícia de demonstração (Mariana Costa — Clube Rokuzen).
+  static const _clienteDemo = (
+    id: 'DEMOCLI01',
+    login: 'cliente.maua',
+    senha: 'cliente123',
+    nome: 'Mariana Costa',
+    telefone: '(11) 98765-4321',
+    email: 'mariana.costa@email.com',
+    nascimento: '1992-05-14 00:00:00',
+    foto: 'avatar:lotus',
   );
 
   /// Colunas acrescentadas depois que as tabelas já existiam no banco do
@@ -152,6 +192,49 @@ abstract final class Migracoes {
         'INSERT IGNORE INTO app_admin (usr_ukey) VALUES (:id)',
         {'id': adminId},
       );
+
+      // Provisiona a conta fictícia de demonstração do perfil Cliente
+      // (Mariana Costa — login: cliente.maua) APENAS quando o ambiente de
+      // demonstração estiver explicitamente habilitado (ALLOW_DEMO_SEED=true),
+      // evitando criar registros fictícios no banco real sem autorização.
+      final env = DotEnv()..load();
+      final permitirDemo =
+          (env['ALLOW_DEMO_SEED'] ?? '').trim().toLowerCase() == 'true';
+      if (permitirDemo) {
+        await connection.execute(
+          '''
+          INSERT IGNORE INTO cli (cli_ukey, cli_004_c, cli_012_c, cli_001_c, cli_017_c)
+          VALUES (:id, :nome, :tel, :email, :nasc)
+          ''',
+          {
+            'id': _clienteDemo.id,
+            'nome': _clienteDemo.nome,
+            'tel': _clienteDemo.telefone,
+            'email': _clienteDemo.email,
+            'nasc': _clienteDemo.nascimento,
+          },
+        );
+
+        final contaCliente = await connection.execute(
+          'SELECT cli_ukey FROM app_cliente_conta WHERE cli_ukey = :id OR login = :login LIMIT 1',
+          {'id': _clienteDemo.id, 'login': _clienteDemo.login},
+        );
+        if (contaCliente.rows.isEmpty) {
+          final hash = FidelidadeService.gerarHashSenha(_clienteDemo.senha);
+          await connection.execute(
+            '''
+            INSERT INTO app_cliente_conta (cli_ukey, login, senha_hash, foto)
+            VALUES (:id, :login, :hash, :foto)
+            ''',
+            {
+              'id': _clienteDemo.id,
+              'login': _clienteDemo.login,
+              'hash': hash,
+              'foto': _clienteDemo.foto,
+            },
+          );
+        }
+      }
     } finally {
       await connection.close();
     }

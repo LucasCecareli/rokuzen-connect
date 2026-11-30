@@ -5,7 +5,9 @@ import 'core/app_theme.dart';
 import 'data/repositorio.dart';
 import 'data/services/admin_api_service.dart';
 import 'data/services/perfil_service.dart';
+import 'data/services/cliente_api_service.dart';
 import 'features/admin/tela_admin.dart';
+import 'features/cliente/tela_cliente.dart';
 import 'features/login/tela_login.dart';
 import 'features/principal/tela_principal.dart';
 
@@ -30,7 +32,7 @@ class RokuzenConnectApp extends StatefulWidget {
   State<RokuzenConnectApp> createState() => _RokuzenConnectAppState();
 }
 
-enum _Area { login, terapeuta, admin }
+enum _Area { login, terapeuta, admin, cliente }
 
 class _RokuzenConnectAppState extends State<RokuzenConnectApp> {
   _Area _area = _Area.login;
@@ -60,10 +62,18 @@ class _RokuzenConnectAppState extends State<RokuzenConnectApp> {
                 setState(() => _area = _Area.login);
               },
             ),
+          _Area.cliente => TelaCliente(
+              key: const ValueKey('cliente'),
+              aoSair: () {
+                SessaoClienteAtiva.sair();
+                setState(() => _area = _Area.login);
+              },
+            ),
           _Area.login => TelaLogin(
               key: const ValueKey('login'),
               aoEntrar: () => setState(() => _area = _Area.terapeuta),
               aoEntrarAdmin: () => setState(() => _area = _Area.admin),
+              aoEntrarCliente: () => setState(() => _area = _Area.cliente),
             ),
         },
       ),

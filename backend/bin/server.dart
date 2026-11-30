@@ -4,10 +4,12 @@ import 'dart:convert';
 import 'package:backend/config/migracoes.dart';
 import 'package:backend/repositories/admin_repository.dart';
 import 'package:backend/repositories/atendimento_repository.dart';
+import 'package:backend/repositories/cliente_repository.dart';
 import 'package:backend/repositories/disponibilidade_repository.dart';
 import 'package:backend/repositories/escala_mensal_repository.dart';
 import 'package:backend/repositories/paciente_repository.dart';
 import 'package:backend/services/auth_service.dart';
+import 'package:backend/services/fidelidade_service.dart';
 import 'package:dotenv/dotenv.dart';
 import 'package:shelf/shelf.dart';
 import 'package:shelf/shelf_io.dart' as shelf_io;
@@ -25,7 +27,7 @@ Middleware corsMiddleware() {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
         'Access-Control-Allow-Headers':
-            'Content-Type, Authorization, X-Admin-Id',
+            'Content-Type, Authorization, X-Admin-Id, X-Cliente-Token',
       };
 
       if (request.method == 'OPTIONS') {
@@ -93,6 +95,35 @@ Middleware adminMiddleware(AdminRepository admin) {
   };
 }
 
+/// Rotas /cliente/* exigem token de cliente assinado (Authorization: Bearer
+/// ou X-Cliente-Token). O ID do cliente vem exclusivamente da assinatura do
+/// token, nunca de parâmetros enviados pelo frontend.
+Middleware clienteMiddleware() {
+  return (Handler innerHandler) {
+    return (Request request) async {
+      if (!request.url.path.startsWith('cliente/')) {
+        return innerHandler(request);
+      }
+      final header = request.headers['authorization'] ??
+          request.headers['x-cliente-token'];
+      final clienteId = FidelidadeService.validarTokenCliente(header);
+      if (clienteId == null || clienteId.isEmpty) {
+        return _erro(
+          401,
+          'Sessão de cliente inválida ou expirada. Faça login novamente.',
+        );
+      }
+      final autenticado = request.change(
+        context: {...request.context, 'clienteId': clienteId},
+      );
+      return innerHandler(autenticado);
+    };
+  };
+}
+
+String _clienteAutenticado(Request request) =>
+    (request.context['clienteId'] as String?) ?? '';
+
 /// "2026-11-20T14:30" -> DateTime (horário local).
 DateTime? _dataHora(Object? valor) =>
     valor is String ? DateTime.tryParse(valor) : null;
@@ -116,6 +147,7 @@ Future<void> _iniciar() async {
   final atendimentoRepository = AtendimentoRepository();
   final disponibilidadeRepository = DisponibilidadeRepository();
   final adminRepository = AdminRepository();
+  final clienteRepository = ClienteRepository(adminRepo: adminRepository);
   final escalaMensalRepository = EscalaMensalRepository();
 
   // Tabelas próprias do app (disponibilidade e status dos atendimentos).
@@ -146,19 +178,25 @@ Future<void> _iniciar() async {
         return _erro(400, 'Informe login e senha.');
       }
 
-      // Administrador (admrokuzen) primeiro; senão, terapeuta.
+      // 1. Administrador (admrokuzen)
       final admin = await adminRepository.autenticar(login, senha);
       if (admin != null) {
         return _ok({'message': 'Credenciais validadas.', 'usuario': admin});
       }
 
+      // 2. Terapeuta (usr_010_c = '3')
       final usuario = await authService.autenticar(login: login, senha: senha);
-
-      if (usuario == null) {
-        return _erro(401, 'Credenciais inválidas ou acesso não autorizado.');
+      if (usuario != null) {
+        return _ok({'message': 'Credenciais validadas.', 'usuario': usuario});
       }
 
-      return _ok({'message': 'Credenciais validadas.', 'usuario': usuario});
+      // 3. Cliente (app_cliente_conta + cli)
+      final cliente = await clienteRepository.autenticar(login, senha);
+      if (cliente != null) {
+        return _ok({'message': 'Credenciais validadas.', 'usuario': cliente});
+      }
+
+      return _erro(401, 'Credenciais inválidas ou acesso não autorizado.');
     });
   });
 
@@ -643,10 +681,157 @@ Future<void> _iniciar() async {
     });
   });
 
+  // --------------------------------------------------------- cliente
+
+  router.get('/cliente/perfil', (Request request) {
+    return _protegido('buscar perfil do cliente', () async {
+      final clienteId = _clienteAutenticado(request);
+      final perfil = await clienteRepository.buscarPerfil(clienteId);
+      if (perfil == null) return _erro(404, 'Cliente não encontrado.');
+      return _ok({'cliente': perfil});
+    });
+  });
+
+  router.put('/cliente/perfil', (Request request) {
+    return _protegido('atualizar perfil do cliente', () async {
+      final clienteId = _clienteAutenticado(request);
+      final body = await _corpo(request);
+      final nome = _texto(body?['nome']);
+      final telefone = _texto(body?['telefone']);
+      if (nome == null || telefone == null) {
+        return _erro(400, 'Informe nome e telefone.');
+      }
+      final temCampoFoto = body != null && body.containsKey('foto');
+      final foto = body?['foto'];
+      if (foto != null && (foto is! String || foto.length > 3000000)) {
+        return _erro(400, 'Foto inválida ou grande demais.');
+      }
+      final atualizado = await clienteRepository.atualizarPerfil(
+        clienteId: clienteId,
+        nome: nome,
+        telefone: telefone,
+        email: _texto(body?['email']),
+        foto: _texto(foto),
+        atualizarFoto: temCampoFoto,
+      );
+      return _ok({'cliente': atualizado});
+    });
+  });
+
+  router.get('/cliente/unidades', (Request request) {
+    return _protegido('listar unidades para o cliente', () async {
+      return _ok({
+        'unidades': await adminRepository.unidades(soComServicos: true),
+      });
+    });
+  });
+
+  router.get('/cliente/servicos', (Request request) {
+    return _protegido('listar serviços para o cliente', () async {
+      return _ok({'servicos': adminRepository.servicos()});
+    });
+  });
+
+  router.get('/cliente/agenda-terapeutas', (Request request) {
+    return _protegido('consultar disponibilidade para o cliente', () async {
+      final q = request.url.queryParameters;
+      final unidade = _texto(q['unidade']);
+      final dia = _dataHora(q['data']);
+      final duracao = int.tryParse(q['duracao'] ?? '');
+      if (unidade == null || dia == null || duracao == null || duracao <= 0) {
+        return _erro(400, 'Informe unidade, data e duração.');
+      }
+      return _ok({
+        'terapeutas': await adminRepository.agendaTerapeutas(
+          unidadeId: unidade,
+          dia: dia,
+          duracao: duracao,
+          agora: _dataHora(q['agora']) ?? DateTime.now(),
+        ),
+      });
+    });
+  });
+
+  router.get('/cliente/sessoes', (Request request) {
+    return _protegido('listar histórico de sessões do cliente', () async {
+      final clienteId = _clienteAutenticado(request);
+      final agora =
+          _dataHora(request.url.queryParameters['agora']) ?? DateTime.now();
+      return _ok({
+        'sessoes': await clienteRepository.listarSessoes(
+          clienteId: clienteId,
+          agora: agora,
+        ),
+      });
+    });
+  });
+
+  router.get('/cliente/fidelidade', (Request request) {
+    return _protegido('consultar Clube Rokuzen do cliente', () async {
+      final clienteId = _clienteAutenticado(request);
+      final agora =
+          _dataHora(request.url.queryParameters['agora']) ?? DateTime.now();
+      final resumo = await clienteRepository.buscarFidelidade(
+        clienteId: clienteId,
+        agora: agora,
+      );
+      return _ok({'fidelidade': resumo.paraJson()});
+    });
+  });
+
+  router.post('/cliente/agendamentos', (Request request) {
+    return _protegido('criar agendamento pelo cliente', () async {
+      final clienteId = _clienteAutenticado(request);
+      final body = await _corpo(request);
+      final unidade = _texto(body?['unidade']);
+      final servico = _texto(body?['servico']);
+      final duracao = body?['duracao'];
+      final terapeuta = _texto(body?['terapeuta']);
+      final inicio = _dataHora(body?['inicio']);
+      if (unidade == null ||
+          servico == null ||
+          duracao is! int ||
+          terapeuta == null ||
+          inicio == null) {
+        return _erro(400, 'Dados do agendamento incompletos.');
+      }
+      final criado = await clienteRepository.agendar(
+        clienteId: clienteId,
+        unidadeId: unidade,
+        servicoId: servico,
+        duracao: duracao,
+        comCombo: body?['combo'] == true,
+        terapeutaId: terapeuta,
+        inicio: inicio,
+        agora: _dataHora(body?['agora']) ?? DateTime.now(),
+        usarRecompensa: body?['usarRecompensa'] == true,
+      );
+      return _ok({'agendamento': criado});
+    });
+  });
+
+  router.put('/cliente/agendamentos/<id>/cancelar',
+      (Request request, String id) {
+    return _protegido('cancelar agendamento do cliente $id', () async {
+      final clienteId = _clienteAutenticado(request);
+      final body = await _corpo(request);
+      final agora = _dataHora(body?['agora']) ??
+          _dataHora(request.url.queryParameters['agora']) ??
+          DateTime.now();
+      await clienteRepository.cancelarSessao(
+        clienteId: clienteId,
+        atendimentoId: id,
+        agora: agora,
+      );
+      return _ok({'message': 'Agendamento cancelado com sucesso.'});
+    });
+  });
+
   final handler = Pipeline()
       .addMiddleware(logRequests())
       .addMiddleware(corsMiddleware())
       .addMiddleware(adminMiddleware(adminRepository))
+      .addMiddleware(clienteMiddleware())
       .addHandler(router.call);
 
   // Por padrão só este computador acessa o backend (127.0.0.1). Para testar
