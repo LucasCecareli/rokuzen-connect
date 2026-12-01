@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:backend/config/migracoes.dart';
 import 'package:backend/repositories/admin_repository.dart';
@@ -20,14 +21,29 @@ const _jsonHeaders = {
   'Cache-Control': 'no-store',
 };
 
-Middleware corsMiddleware() {
+Middleware corsMiddleware({List<String> allowedOrigins = const []}) {
   return (Handler innerHandler) {
     return (Request request) async {
-      const headers = {
-        'Access-Control-Allow-Origin': '*',
+      final origin = request.headers['origin'];
+      String allowOrigin = '*';
+      if (allowedOrigins.isNotEmpty) {
+        if (origin != null && allowedOrigins.contains(origin)) {
+          allowOrigin = origin;
+        } else {
+          allowOrigin = allowedOrigins.first;
+        }
+      } else if (origin != null && origin.isNotEmpty) {
+        allowOrigin = origin;
+      }
+
+      final headers = {
+        'Access-Control-Allow-Origin': allowOrigin,
+        'Vary': 'Origin',
         'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
         'Access-Control-Allow-Headers':
             'Content-Type, Authorization, X-Admin-Id, X-Cliente-Token',
+        'Access-Control-Allow-Private-Network': 'true',
+        'Access-Control-Max-Age': '86400',
       };
 
       if (request.method == 'OPTIONS') {
@@ -159,6 +175,10 @@ Future<void> _iniciar() async {
 
   router.get('/status', (Request request) {
     return _ok({'message': 'API Rokuzen funcionando'});
+  });
+
+  router.get('/health', (Request request) {
+    return _ok({'status': 'ok', 'service': 'rokuzen-connect-api'});
   });
 
   // ------------------------------------------------------------ login
@@ -851,18 +871,36 @@ Future<void> _iniciar() async {
     });
   });
 
+  // Carrega .env se existir localmente e aceita variáveis de ambiente da nuvem
+  // (Render, Railway, Docker: PORT, CORS_ORIGINS, SERVER_HOST, etc.).
+  final env = DotEnv(includePlatformEnvironment: true, quiet: true)..load();
+  final corsRaw = (Platform.environment['CORS_ORIGINS'] ?? env['CORS_ORIGINS'] ?? '').trim();
+  final allowedOrigins = corsRaw.isEmpty
+      ? const <String>[]
+      : corsRaw
+          .split(',')
+          .map((o) => o.trim())
+          .where((o) => o.isNotEmpty)
+          .toList();
+
   final handler = Pipeline()
       .addMiddleware(logRequests())
-      .addMiddleware(corsMiddleware())
+      .addMiddleware(corsMiddleware(allowedOrigins: allowedOrigins))
       .addMiddleware(adminMiddleware(adminRepository))
       .addMiddleware(clienteMiddleware())
       .addHandler(router.call);
 
-  // Por padrão só este computador acessa o backend (127.0.0.1). Para testar
-  // em celulares na mesma rede Wi-Fi (PWA/App), defina SERVER_HOST=0.0.0.0 no .env.
-  final env = DotEnv()..load();
-  final host = env['SERVER_HOST'] ?? '127.0.0.1';
-  final port = int.tryParse(env['SERVER_PORT'] ?? '') ?? 8081;
+  final host = Platform.environment['SERVER_HOST'] ??
+      env['SERVER_HOST'] ??
+      (Platform.environment.containsKey('PORT') ? '0.0.0.0' : '127.0.0.1');
+  final port = int.tryParse(
+        Platform.environment['PORT'] ??
+            Platform.environment['SERVER_PORT'] ??
+            env['PORT'] ??
+            env['SERVER_PORT'] ??
+            '',
+      ) ??
+      8081;
 
   final server = await shelf_io.serve(handler, host, port);
 

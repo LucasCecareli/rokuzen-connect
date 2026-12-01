@@ -15,7 +15,7 @@ class ApiException implements Exception {
 
 /// Chamadas HTTP ao backend do grupo (JSON, com tempo limite).
 abstract final class ApiCliente {
-  static const _tempoLimite = Duration(seconds: 20);
+  static const _tempoLimite = Duration(seconds: 45);
 
   /// Id do administrador logado (enviado nas rotas /admin/*).
   static String? adminId;

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dotenv/dotenv.dart';
 import 'package:mysql_client/mysql_client.dart';
 
@@ -50,20 +52,24 @@ class Database {
   }
 
   static Future<MySQLConnection> _nova() async {
-    final env = _env ??= (DotEnv()..load());
+    final env = _env ??= (DotEnv(includePlatformEnvironment: true, quiet: true)..load());
 
-    final host = env['DB_HOST'];
-    final port = int.parse(env['DB_PORT'] ?? '3306');
-    final database = env['DB_NAME'];
-    final user = env['DB_USER'];
-    final password = env['DB_PASSWORD'];
-    final secure = env['DB_SECURE'] == 'true';
+    String? ler(String chave) =>
+        Platform.environment[chave] ?? env[chave];
+
+    final host = ler('DB_HOST');
+    final port = int.parse(ler('DB_PORT') ?? '3306');
+    final database = ler('DB_NAME');
+    final user = ler('DB_USER');
+    final password = ler('DB_PASSWORD');
+    final secure = (ler('DB_SECURE') ?? 'true').toLowerCase() == 'true';
 
     if (host == null ||
         database == null ||
         user == null ||
         password == null) {
-      throw Exception('Variáveis do banco não configuradas no arquivo .env');
+      throw Exception(
+          'Variáveis do banco não configuradas (DB_HOST, DB_NAME, DB_USER, DB_PASSWORD).');
     }
 
     final connection = await MySQLConnection.createConnection(
