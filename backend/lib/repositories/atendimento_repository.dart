@@ -339,6 +339,18 @@ class AtendimentoRepository {
     }
   }
 
+  /// "Em andamento" gravado para uma sessão de um dia que ainda não chegou
+  /// (ex.: dados de apresentação preparados para outro dia) não vale: o app
+  /// volta a deduzir o status pelo horário. No próprio dia vale sempre (a
+  /// terapeuta pode iniciar antes do horário marcado).
+  static String? _statusCoerente(String? salvo, String? inicio, DateTime agora) {
+    if (salvo != 'andamento' || inicio == null) return salvo;
+    final ini = DateTime.tryParse(inicio.trim().replaceFirst(' ', 'T'));
+    if (ini == null) return salvo;
+    final amanha = DateTime(agora.year, agora.month, agora.day + 1);
+    return ini.isBefore(amanha) ? salvo : null;
+  }
+
   Map<String, dynamic> _mapearAtendimento(dynamic row) {
     final servicoNome = _texto(row.colByName('servico_nome')) ?? '';
     final nomeLower = servicoNome.toLowerCase();
@@ -393,7 +405,8 @@ class AtendimentoRepository {
       'sala': null,
       // Status gravado pelo app (iniciado, concluído...). Quando não há,
       // o app deduz pelo horário.
-      'status': _texto(row.colByName('status_salvo')),
+      'status': _statusCoerente(
+          _texto(row.colByName('status_salvo')), inicioStr, DateTime.now()),
       // Hora real em que a terapeuta iniciou (barra de progresso).
       'iniciadoEm': _texto(row.colByName('iniciado_em')),
     };

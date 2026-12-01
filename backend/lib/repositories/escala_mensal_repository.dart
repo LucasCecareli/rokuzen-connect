@@ -99,7 +99,15 @@ class EscalaMensal {
       return null;
     }
     if (ano < 2020 || ano > 2100 || mes < 1 || mes > 12) return null;
-    if (!turnos.contains((inicio, fim))) return null;
+    // Turnos padrão da Rokuzen ou um turno especial definido pela
+    // administração (ex.: 7h às 13h), em meia hora cheia, de 4 a 12 horas.
+    final especialValido = inicio >= 0 &&
+        fim <= 24 * 60 &&
+        inicio % 30 == 0 &&
+        fim % 30 == 0 &&
+        fim - inicio >= 4 * 60 &&
+        fim - inicio <= 12 * 60;
+    if (!turnos.contains((inicio, fim)) && !especialValido) return null;
     final diasNoMes = DateTime(ano, mes + 1, 0).day;
     return EscalaMensal(
       ano: ano,

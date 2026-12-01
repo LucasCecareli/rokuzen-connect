@@ -122,8 +122,9 @@ class _TelaDisponibilidadeState extends State<TelaDisponibilidade> {
     final pronta = dados?.definida ?? dados?.sugestao;
     if (pronta != null) return pronta;
     final t = widget.terapeuta;
-    final turno = TurnoRokuzen.de(t.inicioTurno, t.fimTurno) ??
-        TurnoRokuzen.todos[1];
+    final turno = t.fimTurno > t.inicioTurno
+        ? TurnoRokuzen.qualquer(t.inicioTurno, t.fimTurno)
+        : TurnoRokuzen.todos[1];
     const semana = {1, 2, 3, 4, 5};
     return EscalaMensal(
       ano: mes.year,

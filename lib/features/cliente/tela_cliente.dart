@@ -144,6 +144,8 @@ class _TelaClienteState extends State<TelaCliente> {
         aoAgendamentoConfirmado: () {
           _recarregarTudo();
         },
+        aoVerHistorico: () => _selecionarAba(2),
+        ativa: _aba == 1,
         aoAtualizarPerfil: _atualizarPerfilLocal,
         aoSair: widget.aoSair,
       ),
