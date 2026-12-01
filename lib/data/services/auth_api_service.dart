@@ -96,7 +96,7 @@ class AuthApiService {
               'senha': senha,
             }),
           )
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 45));
 
       final dados = jsonDecode(response.body);
 

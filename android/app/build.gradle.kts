@@ -28,6 +28,21 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["appName"] = "Rokuzen Connect"
+    }
+
+    flavorDimensions += "modo"
+    productFlavors {
+        create("online") {
+            dimension = "modo"
+            manifestPlaceholders["appName"] = "Rokuzen Connect"
+        }
+        create("demo") {
+            dimension = "modo"
+            applicationIdSuffix = ".demo"
+            versionNameSuffix = "-demo"
+            manifestPlaceholders["appName"] = "Rokuzen Demo"
+        }
     }
 
     buildTypes {

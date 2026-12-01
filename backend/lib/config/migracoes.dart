@@ -197,7 +197,7 @@ abstract final class Migracoes {
       // (Mariana Costa — login: cliente.maua) APENAS quando o ambiente de
       // demonstração estiver explicitamente habilitado (ALLOW_DEMO_SEED=true),
       // evitando criar registros fictícios no banco real sem autorização.
-      final env = DotEnv()..load();
+      final env = DotEnv(includePlatformEnvironment: true, quiet: true)..load();
       final permitirDemo =
           (env['ALLOW_DEMO_SEED'] ?? '').trim().toLowerCase() == 'true';
       if (permitirDemo) {

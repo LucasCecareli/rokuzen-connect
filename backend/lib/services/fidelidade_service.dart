@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
@@ -13,6 +14,13 @@ abstract final class FidelidadeService {
   static const int _iteracoesHash = 10000;
   static const String _segredoPadrao =
       'rokuzen_connect_clube_token_secret_2026_imt';
+
+  static String get _segredoAtivo {
+    final envSecret = Platform.environment['TOKEN_SECRET']?.trim();
+    return (envSecret != null && envSecret.length >= 16)
+        ? envSecret
+        : _segredoPadrao;
+  }
 
   // =========================================================================
   // 1. HASH DE SENHAS (PBKDF2-HMAC-SHA256 COM SAL)
@@ -73,8 +81,9 @@ abstract final class FidelidadeService {
     required String clienteId,
     required String login,
     DateTime? agora,
-    String segredo = _segredoPadrao,
+    String? segredo,
   }) {
+    final chave = segredo ?? _segredoAtivo;
     final exp = (agora ?? DateTime.now())
         .add(const Duration(hours: 24))
         .millisecondsSinceEpoch;
@@ -86,7 +95,7 @@ abstract final class FidelidadeService {
     });
     final payloadB64 =
         base64UrlEncode(utf8.encode(payloadJson)).replaceAll('=', '');
-    final assinatura = _assinar(payloadB64, segredo);
+    final assinatura = _assinar(payloadB64, chave);
     return '$payloadB64.$assinatura';
   }
 
@@ -95,8 +104,9 @@ abstract final class FidelidadeService {
   static String? validarTokenCliente(
     String? tokenOuHeader, {
     DateTime? agora,
-    String segredo = _segredoPadrao,
+    String? segredo,
   }) {
+    final chave = segredo ?? _segredoAtivo;
     if (tokenOuHeader == null || tokenOuHeader.trim().isEmpty) return null;
     var token = tokenOuHeader.trim();
     if (token.toLowerCase().startsWith('bearer ')) {
@@ -107,7 +117,7 @@ abstract final class FidelidadeService {
 
     final payloadB64 = partes[0];
     final assinaturaRecebida = partes[1];
-    final assinaturaEsperada = _assinar(payloadB64, segredo);
+    final assinaturaEsperada = _assinar(payloadB64, chave);
     if (!_comparacaoTempoConstante(assinaturaRecebida, assinaturaEsperada)) {
       return null;
     }

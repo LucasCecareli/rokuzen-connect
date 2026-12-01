@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: rokuzen-connect-api
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: ohio
+    healthCheckPath: /health
+    envVars:
+      - key: SERVER_HOST
+        value: 0.0.0.0
+      - key: DB_PORT
+        value: "4000"
+      - key: DB_SECURE
+        value: "true"
+      - key: ALLOW_DEMO_SEED
+        value: "false"
+      - key: DB_HOST
+        sync: false
+      - key: DB_NAME
+        value: rokuzen_demo
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: TOKEN_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        sync: false

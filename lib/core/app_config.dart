@@ -62,11 +62,13 @@ abstract final class AppConfig {
 
     if (kIsWeb) {
       final host = Uri.base.host.isEmpty ? '127.0.0.1' : Uri.base.host;
-      // Em localhost/127.0.0.1 ou rede local (HTTP), o backend Shelf escuta em HTTP na porta apiPort.
-      // Em produção HTTPS (caso API_URL não seja passada), preserva HTTPS se não for loopback.
+      // Em localhost/127.0.0.1 ou IP local (HTTP), consome o backend local na porta apiPort.
+      // Em hospedagem HTTPS (sem API_URL explícita), usa a própria origem HTTPS sem porta :8081.
       final ehLoopback = host == 'localhost' || host == '127.0.0.1';
-      final scheme = (!ehLoopback && Uri.base.scheme == 'https') ? 'https' : 'http';
-      return '$scheme://$host:$apiPort';
+      if (!ehLoopback && Uri.base.scheme == 'https') {
+        return Uri.base.origin;
+      }
+      return 'http://$host:$apiPort';
     }
 
     if (defaultTargetPlatform == TargetPlatform.android) {

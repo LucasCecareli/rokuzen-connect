@@ -45,7 +45,7 @@ class ClienteRepository {
       // Provisionamento automático restrito exclusivamente ao ambiente de
       // demonstração (ALLOW_DEMO_SEED=true no .env): nunca insere contas
       // fictícias no banco real sem autorização.
-      final env = DotEnv()..load();
+      final env = DotEnv(includePlatformEnvironment: true, quiet: true)..load();
       final permitirDemo =
           (env['ALLOW_DEMO_SEED'] ?? '').trim().toLowerCase() == 'true';
       if (permitirDemo &&
