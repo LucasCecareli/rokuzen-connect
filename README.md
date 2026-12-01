@@ -465,6 +465,8 @@ Projeto desenvolvido no **Instituto Mauá de Tecnologia (IMT)** para a disciplin
 | Integrante | GitHub |
 | :--- | :--- |
 | **Arthur Alves** | [@aalves10](https://github.com/aalves10) |
-| **Gabriel Salve** | — |
+| **Gabriel Salve** | [@Gabriel Salve](https://github.com/gasalve) |
 | **Lucas Cecareli Ribeiro** | [@LucasCecareli](https://github.com/LucasCecareli) |
 | **Matheus Fantini** | [@mfantini01](https://github.com/mfantini01) |
+| **Murilo Martinon** | [@Murilo1603](https://github.com/Murilo1603) |
+| **Nicolas Aragão** | [@NicolasLoccatto](https://github.com/NicolasLoccatto) |
