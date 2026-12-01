@@ -46,6 +46,8 @@ class AbaFidelidadeCliente extends StatelessWidget {
     final mensagem = fid?.mensagem ?? 'Comece sua jornada de bem-estar.';
     final historico = fid?.historico ?? const [];
     final podeResgatar = fid?.podeResgatar ?? false;
+    // Cartão completo (8 selos): visual dourado de recompensa liberada.
+    final completo = podeResgatar;
 
     return Scaffold(
       backgroundColor: AppColors.fundo,
@@ -121,15 +123,32 @@ class AbaFidelidadeCliente extends StatelessWidget {
                           const SizedBox(height: 20),
 
                           // CARTÃO DIGITAL CLUBE ROKUZEN (VERDE ESCURO #365329)
-                          Container(
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 400),
                             decoration: BoxDecoration(
-                              color: const Color(0xFF365329),
+                              color: completo ? null : const Color(0xFF365329),
+                              gradient: completo
+                                  ? const LinearGradient(
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                      colors: [
+                                        Color(0xFF2B4419),
+                                        Color(0xFF3D5A12),
+                                        Color(0xFF5B7A1F),
+                                      ],
+                                    )
+                                  : null,
                               borderRadius: BorderRadius.circular(28),
+                              border: completo
+                                  ? Border.all(color: _ouro, width: 2)
+                                  : null,
                               boxShadow: [
                                 BoxShadow(
-                                  color: const Color(0xFF365329)
-                                      .withValues(alpha: 0.25),
-                                  blurRadius: 20,
+                                  color: (completo
+                                          ? _ouro
+                                          : const Color(0xFF365329))
+                                      .withValues(alpha: completo ? 0.35 : 0.25),
+                                  blurRadius: completo ? 28 : 20,
                                   offset: const Offset(0, 8),
                                 ),
                               ],
@@ -170,24 +189,34 @@ class AbaFidelidadeCliente extends StatelessWidget {
                                               child: Row(
                                                 mainAxisSize: MainAxisSize.min,
                                                 children: [
-                                                  const Icon(
-                                                    Icons.spa_rounded,
+                                                  Icon(
+                                                    completo
+                                                        ? Icons
+                                                            .emoji_events_rounded
+                                                        : Icons.spa_rounded,
                                                     size: 15,
-                                                    color: Color(0xFFCDE59A),
+                                                    color: completo
+                                                        ? _ouroClaro
+                                                        : const Color(
+                                                            0xFFCDE59A),
                                                   ),
                                                   const SizedBox(width: 6),
                                                   Flexible(
                                                     child: Text(
-                                                      'CARTÃO FIDELIDADE',
+                                                      completo
+                                                          ? 'CARTÃO COMPLETO'
+                                                          : 'CARTÃO FIDELIDADE',
                                                       overflow:
                                                           TextOverflow.ellipsis,
                                                       style: AppText.s(
                                                         11,
                                                         peso: FontWeight.w700,
                                                         espacamento: 0.8,
-                                                        cor: const Color(
-                                                          0xFFCDE59A,
-                                                        ),
+                                                        cor: completo
+                                                            ? _ouroClaro
+                                                            : const Color(
+                                                                0xFFCDE59A,
+                                                              ),
                                                       ),
                                                     ),
                                                   ),
@@ -197,11 +226,15 @@ class AbaFidelidadeCliente extends StatelessWidget {
                                           ),
                                           const SizedBox(width: 8),
                                           Text(
-                                            '$pct% concluído',
+                                            completo
+                                                ? 'Recompensa liberada'
+                                                : '$pct% concluído',
                                             style: AppText.s(
                                               13,
                                               peso: FontWeight.w700,
-                                              cor: const Color(0xFFCDE59A),
+                                              cor: completo
+                                                  ? _ouroClaro
+                                                  : const Color(0xFFCDE59A),
                                             ),
                                           ),
                                         ],
@@ -217,7 +250,9 @@ class AbaFidelidadeCliente extends StatelessWidget {
                                                   CrossAxisAlignment.start,
                                               children: [
                                                 Text(
-                                                  'Clube Rokuzen',
+                                                  completo
+                                                      ? 'Sessão gratuita liberada!'
+                                                      : 'Clube Rokuzen',
                                                   style: AppText.s(
                                                     26,
                                                     peso: FontWeight.w700,
@@ -248,8 +283,10 @@ class AbaFidelidadeCliente extends StatelessWidget {
                                               borderRadius:
                                                   BorderRadius.circular(16),
                                               border: Border.all(
-                                                color: const Color(0xFFA9CC5C)
-                                                    .withValues(alpha: 0.4),
+                                                color: completo
+                                                    ? _ouro
+                                                    : const Color(0xFFA9CC5C)
+                                                        .withValues(alpha: 0.4),
                                               ),
                                             ),
                                             child: Text(
@@ -257,7 +294,9 @@ class AbaFidelidadeCliente extends StatelessWidget {
                                               style: AppText.s(
                                                 16,
                                                 peso: FontWeight.w700,
-                                                cor: const Color(0xFFCDE59A),
+                                                cor: completo
+                                                    ? _ouroClaro
+                                                    : const Color(0xFFCDE59A),
                                               ),
                                             ),
                                           ),
@@ -279,6 +318,7 @@ class AbaFidelidadeCliente extends StatelessWidget {
                                                 conquistado:
                                                     (linha * 4 + col + 1) <=
                                                         selosNoCartao,
+                                                completo: completo,
                                               ),
                                           ],
                                         ),
@@ -305,9 +345,10 @@ class AbaFidelidadeCliente extends StatelessWidget {
                                               backgroundColor: Colors.white
                                                   .withValues(alpha: 0.16),
                                               valueColor:
-                                                  const AlwaysStoppedAnimation<
-                                                      Color>(
-                                                Color(0xFFA9CC5C),
+                                                  AlwaysStoppedAnimation<Color>(
+                                                completo
+                                                    ? _ouro
+                                                    : const Color(0xFFA9CC5C),
                                               ),
                                             ),
                                           );
@@ -331,8 +372,9 @@ class AbaFidelidadeCliente extends StatelessWidget {
                                             ? aoResgatarSessaoGratuita
                                             : null,
                                         style: FilledButton.styleFrom(
-                                          backgroundColor:
-                                              const Color(0xFFA9CC5C),
+                                          backgroundColor: completo
+                                              ? _ouro
+                                              : const Color(0xFFA9CC5C),
                                           disabledBackgroundColor: Colors.white
                                               .withValues(alpha: 0.12),
                                           foregroundColor:
@@ -439,14 +481,22 @@ class AbaFidelidadeCliente extends StatelessWidget {
   }
 }
 
+/// Dourado do cartão completo (8 selos).
+const _ouro = Color(0xFFE2BE5A);
+const _ouroClaro = Color(0xFFF6E3A8);
+
 class _CirculoSeloRokuzen extends StatelessWidget {
   const _CirculoSeloRokuzen({
     required this.numero,
     required this.conquistado,
+    this.completo = false,
   });
 
   final int numero;
   final bool conquistado;
+
+  /// Cartão com os 8 selos: selos dourados.
+  final bool completo;
 
   @override
   Widget build(BuildContext context) {
@@ -456,19 +506,20 @@ class _CirculoSeloRokuzen extends StatelessWidget {
       height: 58,
       decoration: BoxDecoration(
         color: conquistado
-            ? const Color(0xFFA9CC5C)
+            ? (completo ? _ouro : const Color(0xFFA9CC5C))
             : Colors.white.withValues(alpha: 0.06),
         shape: BoxShape.circle,
         border: Border.all(
           color: conquistado
-              ? const Color(0xFFCDE59A)
+              ? (completo ? _ouroClaro : const Color(0xFFCDE59A))
               : Colors.white.withValues(alpha: 0.25),
           width: conquistado ? 2.5 : 1.5,
         ),
         boxShadow: conquistado
             ? [
                 BoxShadow(
-                  color: const Color(0xFFA9CC5C).withValues(alpha: 0.35),
+                  color: (completo ? _ouro : const Color(0xFFA9CC5C))
+                      .withValues(alpha: 0.35),
                   blurRadius: 10,
                   offset: const Offset(0, 3),
                 ),

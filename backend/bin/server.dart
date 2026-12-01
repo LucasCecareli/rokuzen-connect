@@ -200,6 +200,30 @@ Future<void> _iniciar() async {
     });
   });
 
+  /// Criação de conta de CLIENTE pela tela de login (terapeutas recebem o
+  /// acesso pela administração).
+  /// POST /auth/cadastro-cliente
+  /// {"nome", "telefone", "email", "login", "senha"}
+  router.post('/auth/cadastro-cliente', (Request request) {
+    return _protegido('criar conta de cliente', () async {
+      final body = await _corpo(request);
+      if (body == null) return _erro(400, 'Dados inválidos.');
+      String campo(String nome) {
+        final v = body[nome];
+        return v is String ? v : '';
+      }
+
+      final usuario = await clienteRepository.criarConta(
+        nome: campo('nome'),
+        telefone: campo('telefone'),
+        email: campo('email'),
+        login: campo('login'),
+        senha: campo('senha'),
+      );
+      return _ok({'message': 'Conta criada.', 'usuario': usuario});
+    });
+  });
+
   /// "Esqueci minha senha", passo 1: confere se o e-mail existe.
   /// POST /auth/verificar-email  {"email": "..."}
   router.post('/auth/verificar-email', (Request request) {

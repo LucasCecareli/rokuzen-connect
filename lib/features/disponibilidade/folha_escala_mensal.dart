@@ -72,6 +72,13 @@ class _FolhaEscalaMensalState extends State<_FolhaEscalaMensal> {
   bool _salvando = false;
   String? _erro;
 
+  /// Turnos padrão e, se a escala tiver um turno especial (definido pela
+  /// administração), ele também.
+  late final List<TurnoRokuzen> _turnos = [
+    if (!widget.inicial.turno.padrao) widget.inicial.turno,
+    ...TurnoRokuzen.todos,
+  ];
+
   /// Tocar no calendário marca/desmarca a semana inteira.
   bool _porSemana = false;
 
@@ -186,13 +193,14 @@ class _FolhaEscalaMensalState extends State<_FolhaEscalaMensal> {
         const SizedBox(height: 8),
         Row(
           children: [
-            for (var i = 0; i < TurnoRokuzen.todos.length; i++) ...[
+            for (var i = 0; i < _turnos.length; i++) ...[
               if (i > 0) const SizedBox(width: 8),
               Expanded(
                 child: _OpcaoTurno(
-                  turno: TurnoRokuzen.todos[i],
-                  selecionado: e.turno == TurnoRokuzen.todos[i],
-                  aoTocar: () => _escolherTurno(TurnoRokuzen.todos[i]),
+                  turno: _turnos[i],
+                  selecionado: e.turno.inicio == _turnos[i].inicio &&
+                      e.turno.fim == _turnos[i].fim,
+                  aoTocar: () => _escolherTurno(_turnos[i]),
                 ),
               ),
             ],

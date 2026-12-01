@@ -70,7 +70,9 @@ class EscalaMensalApiService {
   }
 
   static TurnoRokuzen? _turno(Object? inicio, Object? fim) =>
-      inicio is int && fim is int ? TurnoRokuzen.de(inicio, fim) : null;
+      inicio is int && fim is int && fim > inicio
+          ? TurnoRokuzen.qualquer(inicio, fim)
+          : null;
 
   static Set<int> _numeros(Object? lista, int maximo) => {
         if (lista is List)

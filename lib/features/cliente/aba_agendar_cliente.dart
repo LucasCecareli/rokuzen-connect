@@ -14,10 +14,11 @@ import '../../widgets/seletores.dart';
 import 'folha_perfil_cliente.dart';
 
 /// Aba 2 — Agendar Sessão do Cliente:
-/// Reutiliza o catálogo, durações, combo de Auriculoterapia e consulta real de
-/// disponibilidade dos terapeutas (`agendaTerapeutas`), sem permitir escolher
-/// outro paciente (sempre associa ao cliente autenticado) e permitindo aplicar
-/// recompensa gratuita do Clube Rokuzen (valor final R$ 0,00).
+/// unidade → serviço e duração → data → horário → terapeuta livre nesse
+/// horário → revisão. Usa o catálogo e a disponibilidade real dos terapeutas
+/// (`agendaTerapeutas`), sempre para o cliente autenticado, e permite usar a
+/// sessão gratuita do Clube Rokuzen (valor final R$ 0,00). Depois de
+/// confirmar, mostra a tela "Agendamento Confirmado".
 class AbaAgendarCliente extends StatefulWidget {
   const AbaAgendarCliente({
     super.key,
@@ -28,6 +29,8 @@ class AbaAgendarCliente extends StatefulWidget {
     required this.aoAgendamentoConfirmado,
     required this.aoAtualizarPerfil,
     required this.aoSair,
+    this.aoVerHistorico,
+    this.ativa = true,
   });
 
   final ClientePerfil perfil;
@@ -38,12 +41,43 @@ class AbaAgendarCliente extends StatefulWidget {
   final ValueChanged<ClientePerfil> aoAtualizarPerfil;
   final VoidCallback aoSair;
 
+  /// Leva para a aba "Meu histórico" (botão da confirmação).
+  final VoidCallback? aoVerHistorico;
+
+  /// true enquanto esta aba está aberta. Ao sair dela, o formulário volta
+  /// ao estado inicial.
+  final bool ativa;
+
   @override
   State<AbaAgendarCliente> createState() => _AbaAgendarClienteState();
 }
 
+/// Agendamento já gravado, mostrado na tela de confirmação.
+class _AgendamentoFeito {
+  const _AgendamentoFeito({
+    required this.servico,
+    required this.unidade,
+    required this.terapeuta,
+    required this.inicio,
+    required this.duracao,
+    required this.valor,
+    required this.gratuito,
+  });
+
+  final String servico;
+  final String unidade;
+  final String terapeuta;
+  final DateTime inicio;
+  final int duracao;
+  final double valor;
+  final bool gratuito;
+}
+
+String _reais(double v) => 'R\$ ${v.toStringAsFixed(2).replaceAll('.', ',')}';
+
 class _AbaAgendarClienteState extends State<AbaAgendarCliente> {
   final _api = ClienteApiService();
+  final _rolagem = ScrollController();
 
   List<UnidadeAdmin> _unidades = const [];
   UnidadeAdmin? _unidade;
@@ -57,13 +91,20 @@ class _AbaAgendarClienteState extends State<AbaAgendarCliente> {
 
   List<AgendaTerapeuta>? _agenda;
   bool _carregandoAgenda = false;
-  AgendaTerapeuta? _terapeuta;
+
+  /// O cliente escolhe primeiro o horário e depois o terapeuta.
   int? _horario;
+  AgendaTerapeuta? _terapeuta;
 
   bool _usarRecompensa = false;
   bool _salvando = false;
   String? _erro;
-  String? _mensagemSucesso;
+
+  /// Preenchido depois de confirmar: troca o formulário pela confirmação.
+  _AgendamentoFeito? _confirmado;
+
+  /// Evita que uma resposta antiga da agenda sobrescreva uma mais nova.
+  int _consulta = 0;
 
   @override
   void initState() {
@@ -74,8 +115,18 @@ class _AbaAgendarClienteState extends State<AbaAgendarCliente> {
   }
 
   @override
+  void dispose() {
+    _rolagem.dispose();
+    super.dispose();
+  }
+
+  @override
   void didUpdateWidget(covariant AbaAgendarCliente oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // Saiu da aba: na volta, a tela começa do zero.
+    if (oldWidget.ativa && !widget.ativa) {
+      _reiniciar();
+    }
     if (widget.usarRecompensaInicial &&
         !oldWidget.usarRecompensaInicial &&
         (widget.fidelidade?.podeResgatar ?? false)) {
@@ -88,6 +139,28 @@ class _AbaAgendarClienteState extends State<AbaAgendarCliente> {
     }
   }
 
+  /// Volta o formulário ao estado inicial (primeira unidade e serviço,
+  /// data de hoje, nada escolhido).
+  void _reiniciar() {
+    setState(() {
+      _confirmado = null;
+      _erro = null;
+      _salvando = false;
+      _usarRecompensa = false;
+      _comCombo = false;
+      _data = soData(agora());
+      _unidade = _unidades.isNotEmpty ? _unidades.first : null;
+      _servico = _servicos.isNotEmpty ? _servicos.first : null;
+      _opcao = (_servico?.opcoes.isNotEmpty ?? false)
+          ? _servico!.opcoes.first
+          : null;
+      _horario = null;
+      _terapeuta = null;
+    });
+    if (_rolagem.hasClients) _rolagem.jumpTo(0);
+    _buscarHorarios();
+  }
+
   void _aplicarServicoPreSelecionado(String nomeOuId) {
     final alvo = nomeOuId.toLowerCase();
     for (final s in _servicos) {
@@ -95,6 +168,7 @@ class _AbaAgendarClienteState extends State<AbaAgendarCliente> {
           alvo.contains(s.nome.toLowerCase()) ||
           s.nome.toLowerCase().contains(alvo)) {
         setState(() {
+          _confirmado = null;
           _servico = s;
           _opcao = s.opcoes.isNotEmpty ? s.opcoes.first : null;
           _comCombo = alvo.contains('auriculoterapia') && s.combo != null;
@@ -154,15 +228,28 @@ class _AbaAgendarClienteState extends State<AbaAgendarCliente> {
 
   double get _precoFinal => _usarRecompensa ? 0.0 : _precoOriginal;
 
+  /// Horários livres do dia e os terapeutas livres em cada um.
+  Map<int, List<AgendaTerapeuta>> get _livresPorHorario {
+    final mapa = <int, List<AgendaTerapeuta>>{};
+    for (final t in _agenda ?? const <AgendaTerapeuta>[]) {
+      for (final (min, livre) in t.horarios) {
+        if (livre) (mapa[min] ??= []).add(t);
+      }
+    }
+    final ordenado = mapa.keys.toList()..sort();
+    return {for (final k in ordenado) k: mapa[k]!};
+  }
+
   Future<void> _buscarHorarios() async {
     final u = _unidade;
     final d = _duracaoTotal;
     if (u == null || d == null) return;
 
+    final consulta = ++_consulta;
     setState(() {
       _carregandoAgenda = true;
-      _terapeuta = null;
       _horario = null;
+      _terapeuta = null;
       _erro = null;
     });
 
@@ -173,31 +260,29 @@ class _AbaAgendarClienteState extends State<AbaAgendarCliente> {
         duracao: d,
         agora: agora(),
       );
-      if (!mounted) return;
-      AgendaTerapeuta? primeiroLivre;
-      int? primeiroHorario;
-      for (final t in lista) {
-        final livres = t.horarios.where((h) => h.$2).toList();
-        if (livres.isNotEmpty) {
-          primeiroLivre = t;
-          primeiroHorario = livres.first.$1;
-          break;
-        }
-      }
+      if (!mounted || consulta != _consulta) return;
       setState(() {
         _agenda = lista;
-        _terapeuta = primeiroLivre;
-        _horario = primeiroHorario;
         _carregandoAgenda = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || consulta != _consulta) return;
       setState(() {
         _agenda = const [];
         _carregandoAgenda = false;
         _erro = 'Não foi possível consultar os horários disponíveis. $e';
       });
     }
+  }
+
+  void _escolherHorario(int minutos) {
+    final livres = _livresPorHorario[minutos] ?? const <AgendaTerapeuta>[];
+    setState(() {
+      _horario = minutos;
+      // Só um terapeuta livre nesse horário: já fica escolhido.
+      _terapeuta = livres.length == 1 ? livres.first : null;
+      _erro = null;
+    });
   }
 
   Future<void> _escolherData() async {
@@ -214,10 +299,7 @@ class _AbaAgendarClienteState extends State<AbaAgendarCliente> {
       setState(() => _erro = 'Não é permitido agendar sessões em datas passadas.');
       return;
     }
-    setState(() {
-      _data = soData(escolhida);
-      _mensagemSucesso = null;
-    });
+    setState(() => _data = soData(escolhida));
     _buscarHorarios();
   }
 
@@ -231,7 +313,7 @@ class _AbaAgendarClienteState extends State<AbaAgendarCliente> {
 
     if (u == null || s == null || o == null || t == null || h == null) {
       setState(() {
-        _erro = 'Selecione unidade, serviço, data, terapeuta e horário livre.';
+        _erro = 'Escolha o horário e o terapeuta para confirmar.';
       });
       return;
     }
@@ -247,9 +329,9 @@ class _AbaAgendarClienteState extends State<AbaAgendarCliente> {
     setState(() {
       _salvando = true;
       _erro = null;
-      _mensagemSucesso = null;
     });
 
+    final gratuito = _usarRecompensa;
     try {
       await _api.agendar(
         unidadeId: u.id,
@@ -259,17 +341,28 @@ class _AbaAgendarClienteState extends State<AbaAgendarCliente> {
         terapeutaId: t.id,
         inicio: inicio,
         agora: agora(),
-        usarRecompensa: _usarRecompensa,
+        usarRecompensa: gratuito,
       );
       if (!mounted) return;
       setState(() {
         _salvando = false;
         _usarRecompensa = false;
-        _mensagemSucesso =
-            'Sessão agendada com sucesso para ${dataCurta(inicio)} às ${hora(inicio)} na unidade ${u.nome}!';
+        _confirmado = _AgendamentoFeito(
+          servico: '${s.nome}${_comCombo ? ' + Auriculoterapia' : ''}',
+          unidade: u.nome,
+          terapeuta: t.nome,
+          inicio: inicio,
+          duracao: _duracaoTotal ?? o.duracao,
+          valor: gratuito ? 0 : _precoOriginal,
+          gratuito: gratuito,
+        );
       });
+      if (_rolagem.hasClients) {
+        _rolagem.animateTo(0,
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeOut);
+      }
       widget.aoAgendamentoConfirmado();
-      _buscarHorarios();
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -281,14 +374,12 @@ class _AbaAgendarClienteState extends State<AbaAgendarCliente> {
 
   @override
   Widget build(BuildContext context) {
-    final podeResgatar = widget.fidelidade?.podeResgatar ?? false;
-    final duracao = _duracaoTotal ?? 0;
-
     return Scaffold(
       backgroundColor: AppColors.fundo,
       body: SafeArea(
         bottom: false,
         child: ListView(
+          controller: _rolagem,
           padding: const EdgeInsets.only(bottom: 48),
           children: [
             LarguraConteudo(
@@ -306,467 +397,23 @@ class _AbaAgendarClienteState extends State<AbaAgendarCliente> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         const SizedBox(height: 20),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'AGENDAMENTO ONLINE',
-                                    style: AppText.sobretitulo(),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    'Agendar Sessão',
-                                    style: AppText.tituloTela(),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    'Escolha a unidade, terapia e horário com disponibilidade em tempo real.',
-                                    style: AppText.s(
-                                      14,
-                                      altura: 20,
-                                      cor: AppColors.textoSuave,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            if (!ehTelaLarga(context)) ...[
-                              const SizedBox(width: 12),
-                              InkWell(
-                                onTap: () => abrirPerfilCliente(
-                                  context,
-                                  perfilInicial: widget.perfil,
-                                  aoAtualizar: widget.aoAtualizarPerfil,
-                                  aoSair: widget.aoSair,
-                                ),
-                                customBorder: const CircleBorder(),
-                                child: AvatarClienteWidget(
-                                  nome: widget.perfil.nome,
-                                  foto: widget.perfil.foto,
-                                  tamanho: 48,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
+                        _cabecalho(context),
                         const SizedBox(height: 20),
-
-                        if (_mensagemSucesso != null) ...[
-                          Container(
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: AppColors.primariaSuave,
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: AppColors.primaria),
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.check_circle_rounded,
-                                  color: AppColors.primariaEscura,
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    _mensagemSucesso!,
-                                    style: AppText.s(
-                                      14,
-                                      peso: FontWeight.w700,
-                                      cor: AppColors.primariaEscura,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                        ],
-
-                        if (_erro != null) ...[
-                          Container(
-                            padding: const EdgeInsets.all(14),
-                            decoration: BoxDecoration(
-                              color: AppColors.erroFundo,
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.error_outline_rounded,
-                                  color: AppColors.erro,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    _erro!,
-                                    style: AppText.s(
-                                      13,
-                                      peso: FontWeight.w600,
-                                      cor: AppColors.erroTexto,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                        ],
-
-                        // ETAPA 1 — UNIDADE
-                        _SecaoEtapa(
-                          numero: '1',
-                          titulo: 'Unidade Rokuzen',
-                          filho: Wrap(
-                            spacing: 10,
-                            runSpacing: 10,
-                            children: [
-                              for (final u in _unidades)
-                                _ChipOpcao(
-                                  rotulo: u.nome,
-                                  icone: Icons.storefront_rounded,
-                                  selecionado: _unidade?.id == u.id,
-                                  aoTocar: () {
-                                    setState(() {
-                                      _unidade = u;
-                                      _mensagemSucesso = null;
-                                    });
-                                    _buscarHorarios();
-                                  },
-                                ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-
-                        // ETAPA 2 — SERVIÇO, DURAÇÃO E COMBO
-                        _SecaoEtapa(
-                          numero: '2',
-                          titulo: 'Serviço e duração',
-                          filho: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Wrap(
-                                spacing: 10,
-                                runSpacing: 10,
-                                children: [
-                                  for (final s in _servicos)
-                                    _ChipOpcao(
-                                      rotulo: s.nome,
-                                      icone: Icons.spa_outlined,
-                                      selecionado: _servico?.id == s.id,
-                                      aoTocar: () {
-                                        setState(() {
-                                          _servico = s;
-                                          _opcao = s.opcoes.isNotEmpty
-                                              ? s.opcoes.first
-                                              : null;
-                                          _comCombo = false;
-                                          _mensagemSucesso = null;
-                                        });
-                                        _buscarHorarios();
-                                      },
-                                    ),
-                                ],
-                              ),
-                              if (_servico != null) ...[
-                                const SizedBox(height: 14),
-                                Text(
-                                  'Duração e investimento:',
-                                  style: AppText.s(
-                                    13,
-                                    peso: FontWeight.w600,
-                                    cor: AppColors.textoSuave,
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                Wrap(
-                                  spacing: 10,
-                                  runSpacing: 10,
-                                  children: [
-                                    for (final o in _servico!.opcoes)
-                                      _ChipOpcao(
-                                        rotulo:
-                                            '${o.duracao} min · R\$ ${(o.preco ?? 0).toStringAsFixed(0)}',
-                                        selecionado:
-                                            _opcao?.duracao == o.duracao,
-                                        aoTocar: () {
-                                          setState(() => _opcao = o);
-                                          _buscarHorarios();
-                                        },
-                                      ),
-                                  ],
-                                ),
-                                if (_servico!.combo != null) ...[
-                                  const SizedBox(height: 14),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                      vertical: 10,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.primariaSuave
-                                          .withValues(alpha: 0.6),
-                                      borderRadius: BorderRadius.circular(14),
-                                      border: Border.all(
-                                        color: _comCombo
-                                            ? AppColors.primariaForte
-                                            : AppColors.borda,
-                                      ),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        const Icon(
-                                          Icons.add_circle_outline_rounded,
-                                          color: AppColors.primariaForte,
-                                          size: 20,
-                                        ),
-                                        const SizedBox(width: 10),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                'Adicionar Combo Auriculoterapia (+${_servico!.combo!.duracao} min)',
-                                                style: AppText.s(
-                                                  13,
-                                                  peso: FontWeight.w700,
-                                                ),
-                                              ),
-                                              Text(
-                                                '+ R\$ ${(_servico!.combo!.preco ?? 50).toStringAsFixed(2).replaceAll('.', ',')}',
-                                                style: AppText.s(
-                                                  12,
-                                                  cor: AppColors.primariaEscura,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        Interruptor(
-                                          valor: _comCombo,
-                                          aoMudar: (v) {
-                                            setState(() => _comCombo = v);
-                                            _buscarHorarios();
-                                          },
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-
-                        // ETAPA 3 — DATA
-                        _SecaoEtapa(
-                          numero: '3',
-                          titulo: 'Data da sessão',
-                          filho: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              CampoSeletor(
-                                icone: Icons.event_rounded,
-                                valor: dataPorExtenso(_data),
-                                iconeFinal: Icons.edit_calendar_rounded,
-                                negrito: true,
-                                aoTocar: _escolherData,
-                              ),
-                              const SizedBox(height: 10),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: [
-                                  for (int i = 0; i < 4; i++)
-                                    Builder(
-                                      builder: (_) {
-                                        final d = somarDias(soData(agora()), i);
-                                        final sel = mesmoDia(d, _data);
-                                        final rotulo = i == 0
-                                            ? 'Hoje (${doisDigitos(d.day)}/${doisDigitos(d.month)})'
-                                            : i == 1
-                                                ? 'Amanhã (${doisDigitos(d.day)}/${doisDigitos(d.month)})'
-                                                : '${diaSemanaCurto(d)} (${doisDigitos(d.day)}/${doisDigitos(d.month)})';
-                                        return _ChipOpcao(
-                                          rotulo: rotulo,
-                                          selecionado: sel,
-                                          aoTocar: () {
-                                            setState(() => _data = d);
-                                            _buscarHorarios();
-                                          },
-                                        );
-                                      },
-                                    ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-
-                        // ETAPA 4 — TERAPEUTA E HORÁRIO
-                        _SecaoEtapa(
-                          numero: '4',
-                          titulo: 'Terapeuta e horário disponível',
-                          filho: _carregandoAgenda
-                              ? const Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 20),
-                                  child: Center(
-                                    child: CircularProgressIndicator(),
-                                  ),
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 250),
+                          child: _confirmado != null
+                              ? _ConfirmacaoAgendamento(
+                                  key: const ValueKey('confirmado'),
+                                  agendamento: _confirmado!,
+                                  aoNovoAgendamento: _reiniciar,
+                                  aoVerHistorico: widget.aoVerHistorico,
                                 )
-                              : _construirListaTerapeutas(),
-                        ),
-                        const SizedBox(height: 16),
-
-                        // ETAPA 5 — REVISÃO E RECOMPENSA DE FIDELIDADE
-                        _SecaoEtapa(
-                          numero: '5',
-                          titulo: 'Revisão e Clube Rokuzen',
-                          filho: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              if (podeResgatar) ...[
-                                Container(
-                                  padding: const EdgeInsets.all(16),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFF365329),
-                                    borderRadius: BorderRadius.circular(18),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      const Icon(
-                                        Icons.card_giftcard_rounded,
-                                        color: Color(0xFFCDE59A),
-                                        size: 24,
-                                      ),
-                                      const SizedBox(width: 12),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              'Usar recompensa Clube Rokuzen (8 selos)',
-                                              style: AppText.s(
-                                                14,
-                                                peso: FontWeight.w700,
-                                                cor: Colors.white,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              'Você possui ${widget.fidelidade!.recompensasDisponiveis} sessão gratuita disponível.',
-                                              style: AppText.s(
-                                                12,
-                                                cor: const Color(0xFFCDE59A),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      Switch(
-                                        value: _usarRecompensa,
-                                        activeThumbColor: Colors.white,
-                                        activeTrackColor: AppColors.primaria,
-                                        onChanged: (v) =>
-                                            setState(() => _usarRecompensa = v),
-                                      ),
-                                    ],
-                                  ),
+                              : Column(
+                                  key: const ValueKey('formulario'),
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: _formulario(),
                                 ),
-                                const SizedBox(height: 14),
-                              ],
-                              Container(
-                                padding: const EdgeInsets.all(16),
-                                decoration: BoxDecoration(
-                                  color: AppColors.fundo,
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(color: AppColors.borda),
-                                ),
-                                child: Column(
-                                  children: [
-                                    _LinhaResumo(
-                                      rotulo: 'Cliente',
-                                      valor: widget.perfil.nome,
-                                    ),
-                                    const Divider(
-                                      height: 18,
-                                      color: AppColors.divisor,
-                                    ),
-                                    _LinhaResumo(
-                                      rotulo: 'Unidade',
-                                      valor: _unidade?.nome ?? '—',
-                                    ),
-                                    const Divider(
-                                      height: 18,
-                                      color: AppColors.divisor,
-                                    ),
-                                    _LinhaResumo(
-                                      rotulo: 'Serviço',
-                                      valor: _servico == null
-                                          ? '—'
-                                          : '${_servico!.nome}${_comCombo ? " + Auriculoterapia" : ""} (${duracaoTexto(duracao)})',
-                                    ),
-                                    const Divider(
-                                      height: 18,
-                                      color: AppColors.divisor,
-                                    ),
-                                    _LinhaResumo(
-                                      rotulo: 'Data e horário',
-                                      valor: _horario == null
-                                          ? 'Selecione um horário'
-                                          : '${dataCurta(_data)} · ${horaDeMinutos(_horario!)}',
-                                    ),
-                                    const Divider(
-                                      height: 18,
-                                      color: AppColors.divisor,
-                                    ),
-                                    _LinhaResumo(
-                                      rotulo: 'Terapeuta',
-                                      valor: _terapeuta?.nome ?? '—',
-                                    ),
-                                    const Divider(
-                                      height: 18,
-                                      color: AppColors.divisor,
-                                    ),
-                                    if (_usarRecompensa) ...[
-                                      _LinhaResumo(
-                                        rotulo: 'Valor tabela',
-                                        valor:
-                                            'R\$ ${_precoOriginal.toStringAsFixed(2).replaceAll('.', ',')}',
-                                        riscado: true,
-                                      ),
-                                      const SizedBox(height: 6),
-                                    ],
-                                    _LinhaResumo(
-                                      rotulo: 'Valor final',
-                                      valor:
-                                          'R\$ ${_precoFinal.toStringAsFixed(2).replaceAll('.', ',')}${_usarRecompensa ? " (Gratuito · 8 selos)" : ""}',
-                                      destaque: true,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 18),
-                              BotaoPrimario(
-                                rotulo: _salvando
-                                    ? 'Confirmando agendamento...'
-                                    : (_usarRecompensa
-                                        ? 'Confirmar agendamento gratuito (R\$ 0,00)'
-                                        : 'Confirmar agendamento'),
-                                icone: Icons.check_circle_outline_rounded,
-                                carregando: _salvando,
-                                aoPressionar: (_terapeuta != null && _horario != null) ? _confirmarAgendamento : null,
-                              ),
-                            ],
-                          ),
                         ),
                       ],
                     ),
@@ -780,92 +427,733 @@ class _AbaAgendarClienteState extends State<AbaAgendarCliente> {
     );
   }
 
-  Widget _construirListaTerapeutas() {
-    final agenda = _agenda ?? const [];
-    if (agenda.isEmpty) {
-      return Text(
-        'Nenhum terapeuta encontrado para esta unidade na data escolhida.',
-        style: AppText.s(13, cor: AppColors.textoSuave),
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget _cabecalho(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (final t in agenda) ...[
-          Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: AppColors.fundo,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: _terapeuta?.id == t.id
-                    ? AppColors.primariaForte
-                    : AppColors.borda,
-                width: _terapeuta?.id == t.id ? 1.5 : 1,
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('AGENDAMENTO ONLINE', style: AppText.sobretitulo()),
+              const SizedBox(height: 4),
+              Text('Agendar Sessão', style: AppText.tituloTela()),
+              const SizedBox(height: 4),
+              Text(
+                'Escolha a unidade, a terapia, o dia e o horário. Depois, '
+                'veja quem está livre para atender você.',
+                style: AppText.s(14, altura: 20, cor: AppColors.textoSuave),
               ),
+            ],
+          ),
+        ),
+        if (!ehTelaLarga(context)) ...[
+          const SizedBox(width: 12),
+          InkWell(
+            onTap: () => abrirPerfilCliente(
+              context,
+              perfilInicial: widget.perfil,
+              aoAtualizar: widget.aoAtualizarPerfil,
+              aoSair: widget.aoSair,
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    AvatarIniciais(
-                      iniciais: iniciais(t.nome),
-                      tamanho: 36,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            t.nome,
-                            style: AppText.s(15, peso: FontWeight.w700),
-                          ),
-                          if (t.inicio != null && t.fim != null)
-                            Text(
-                              'Expediente ${horaDeMinutos(t.inicio!)} – ${horaDeMinutos(t.fim!)}',
-                              style: AppText.s(12, cor: AppColors.textoSuave),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                if (t.horarios.where((h) => h.$2).isEmpty)
-                  Text(
-                    t.motivo ?? 'Sem horários livres nesta data.',
-                    style: AppText.s(12, cor: AppColors.textoSuave),
-                  )
-                else
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final (min, livre) in t.horarios)
-                        if (livre)
-                          _ChipOpcao(
-                            rotulo: horaDeMinutos(min),
-                            selecionado:
-                                _terapeuta?.id == t.id && _horario == min,
-                            aoTocar: () {
-                              setState(() {
-                                _terapeuta = t;
-                                _horario = min;
-                                _erro = null;
-                              });
-                            },
-                          ),
-                    ],
-                  ),
-              ],
+            customBorder: const CircleBorder(),
+            child: AvatarClienteWidget(
+              nome: widget.perfil.nome,
+              foto: widget.perfil.foto,
+              tamanho: 48,
             ),
           ),
         ],
       ],
+    );
+  }
+
+  List<Widget> _formulario() {
+    final duracao = _duracaoTotal ?? 0;
+    return [
+      if (_erro != null) ...[
+        _AvisoErro(texto: _erro!),
+        const SizedBox(height: 16),
+      ],
+
+      // ETAPA 1 — UNIDADE
+      _SecaoEtapa(
+        numero: '1',
+        titulo: 'Unidade Rokuzen',
+        filho: Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            for (final u in _unidades)
+              _ChipOpcao(
+                rotulo: u.nome,
+                icone: Icons.storefront_rounded,
+                selecionado: _unidade?.id == u.id,
+                aoTocar: () {
+                  setState(() => _unidade = u);
+                  _buscarHorarios();
+                },
+              ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 16),
+
+      // ETAPA 2 — SERVIÇO, DURAÇÃO E COMBO
+      _SecaoEtapa(
+        numero: '2',
+        titulo: 'Serviço e duração',
+        filho: _servicoEDuracao(),
+      ),
+      const SizedBox(height: 16),
+
+      // ETAPA 3 — DATA
+      _SecaoEtapa(
+        numero: '3',
+        titulo: 'Data da sessão',
+        filho: _dataDaSessao(),
+      ),
+      const SizedBox(height: 16),
+
+      // ETAPA 4 — HORÁRIO
+      _SecaoEtapa(
+        numero: '4',
+        titulo: 'Horário',
+        filho: _carregandoAgenda
+            ? const Padding(
+                padding: EdgeInsets.symmetric(vertical: 20),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            : _escolhaDeHorario(),
+      ),
+
+      // ETAPA 5 — TERAPEUTA (só depois de escolher o horário)
+      if (_horario != null && !_carregandoAgenda) ...[
+        const SizedBox(height: 16),
+        _SecaoEtapa(
+          numero: '5',
+          titulo: 'Terapeuta disponível às ${horaDeMinutos(_horario!)}',
+          filho: _escolhaDeTerapeuta(),
+        ),
+      ],
+      const SizedBox(height: 16),
+
+      // ETAPA 6 — REVISÃO
+      _SecaoEtapa(
+        numero: _horario != null && !_carregandoAgenda ? '6' : '5',
+        titulo: 'Revisão do Agendamento',
+        filho: _revisao(duracao),
+      ),
+    ];
+  }
+
+  Widget _servicoEDuracao() {
+    final servico = _servico;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            for (final s in _servicos)
+              _ChipOpcao(
+                rotulo: s.nome,
+                icone: Icons.spa_outlined,
+                selecionado: _servico?.id == s.id,
+                aoTocar: () {
+                  setState(() {
+                    _servico = s;
+                    _opcao = s.opcoes.isNotEmpty ? s.opcoes.first : null;
+                    _comCombo = false;
+                  });
+                  _buscarHorarios();
+                },
+              ),
+          ],
+        ),
+        if (servico != null) ...[
+          const SizedBox(height: 14),
+          Text(
+            'Duração e investimento:',
+            style: AppText.s(13,
+                peso: FontWeight.w600, cor: AppColors.textoSuave),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              for (final o in servico.opcoes)
+                _ChipOpcao(
+                  rotulo:
+                      '${o.duracao} min · R\$ ${(o.preco ?? 0).toStringAsFixed(0)}',
+                  selecionado: _opcao?.duracao == o.duracao,
+                  aoTocar: () {
+                    setState(() => _opcao = o);
+                    _buscarHorarios();
+                  },
+                ),
+            ],
+          ),
+          if (servico.combo != null) ...[
+            const SizedBox(height: 14),
+            Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppColors.primariaSuave.withValues(alpha: 0.6),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: _comCombo ? AppColors.primariaForte : AppColors.borda,
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.add_circle_outline_rounded,
+                      color: AppColors.primariaForte, size: 20),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Adicionar Combo Auriculoterapia '
+                          '(+${servico.combo!.duracao} min)',
+                          style: AppText.s(13, peso: FontWeight.w700),
+                        ),
+                        Text(
+                          '+ ${_reais(servico.combo!.preco ?? 50)}',
+                          style: AppText.s(12, cor: AppColors.primariaEscura),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Interruptor(
+                    valor: _comCombo,
+                    aoMudar: (v) {
+                      setState(() => _comCombo = v);
+                      _buscarHorarios();
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ],
+    );
+  }
+
+  Widget _dataDaSessao() {
+    final hoje = soData(agora());
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        CampoSeletor(
+          icone: Icons.event_rounded,
+          valor: dataPorExtenso(_data),
+          iconeFinal: Icons.edit_calendar_rounded,
+          negrito: true,
+          aoTocar: _escolherData,
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (int i = 0; i < 4; i++)
+              Builder(
+                builder: (_) {
+                  final d = somarDias(hoje, i);
+                  final dia = '${doisDigitos(d.day)}/${doisDigitos(d.month)}';
+                  final rotulo = i == 0
+                      ? 'Hoje ($dia)'
+                      : i == 1
+                          ? 'Amanhã ($dia)'
+                          : '${diaSemanaCurto(d)} ($dia)';
+                  return _ChipOpcao(
+                    rotulo: rotulo,
+                    selecionado: mesmoDia(d, _data),
+                    aoTocar: () {
+                      setState(() => _data = d);
+                      _buscarHorarios();
+                    },
+                  );
+                },
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  /// Todos os horários com pelo menos um terapeuta livre, por período.
+  Widget _escolhaDeHorario() {
+    final livres = _livresPorHorario;
+    if (livres.isEmpty) {
+      return _Mensagem(
+        icone: Icons.event_busy_rounded,
+        texto: 'Nenhum horário disponível nesta data para '
+            '${_servico?.nome ?? 'este serviço'} na unidade '
+            '${_unidade?.nome ?? ''}. Tente outra data ou unidade.',
+      );
+    }
+    final periodos = [
+      ('Manhã', Icons.wb_twilight_rounded, livres.keys.where((m) => m < 12 * 60)),
+      (
+        'Tarde',
+        Icons.wb_sunny_outlined,
+        livres.keys.where((m) => m >= 12 * 60 && m < 18 * 60)
+      ),
+      ('Noite', Icons.nights_stay_outlined, livres.keys.where((m) => m >= 18 * 60)),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Escolha o horário que prefere. Em seguida mostramos os terapeutas '
+          'livres nesse horário.',
+          style: AppText.s(13, altura: 18, cor: AppColors.textoSuave),
+        ),
+        for (final (nome, icone, horarios) in periodos)
+          if (horarios.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Icon(icone, size: 16, color: AppColors.primariaForte),
+                const SizedBox(width: 6),
+                Text(nome,
+                    style: AppText.s(13,
+                        peso: FontWeight.w700, cor: AppColors.textoSecundario)),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final m in horarios)
+                  _ChipOpcao(
+                    rotulo: horaDeMinutos(m),
+                    selecionado: _horario == m,
+                    aoTocar: () => _escolherHorario(m),
+                  ),
+              ],
+            ),
+          ],
+      ],
+    );
+  }
+
+  /// Só os terapeutas livres no horário escolhido.
+  Widget _escolhaDeTerapeuta() {
+    final livres = _livresPorHorario[_horario] ?? const <AgendaTerapeuta>[];
+    if (livres.isEmpty) {
+      return const _Mensagem(
+        icone: Icons.person_off_outlined,
+        texto: 'Nenhum terapeuta disponível neste horário. Escolha outro.',
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          livres.length == 1
+              ? '1 terapeuta livre neste horário.'
+              : '${livres.length} terapeutas livres neste horário. '
+                  'Escolha com quem prefere.',
+          style: AppText.s(13, altura: 18, cor: AppColors.textoSuave),
+        ),
+        const SizedBox(height: 10),
+        for (final t in livres)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _CartaoTerapeuta(
+              terapeuta: t,
+              selecionado: _terapeuta?.id == t.id,
+              aoTocar: () => setState(() {
+                _terapeuta = t;
+                _erro = null;
+              }),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _revisao(int duracao) {
+    final podeResgatar = widget.fidelidade?.podeResgatar ?? false;
+    final pronto = _terapeuta != null && _horario != null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (podeResgatar) ...[
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: const Color(0xFF365329),
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.card_giftcard_rounded,
+                    color: AppColors.verdeClaroSnack, size: 24),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Usar sessão gratuita do Clube Rokuzen',
+                        style: AppText.s(14,
+                            peso: FontWeight.w700, cor: Colors.white),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        widget.fidelidade!.recompensasDisponiveis == 1
+                            ? 'Você tem 1 sessão gratuita disponível (8 selos).'
+                            : 'Você tem ${widget.fidelidade!.recompensasDisponiveis} '
+                                'sessões gratuitas disponíveis.',
+                        style: AppText.s(12, cor: AppColors.verdeClaroSnack),
+                      ),
+                    ],
+                  ),
+                ),
+                Switch(
+                  value: _usarRecompensa,
+                  activeThumbColor: Colors.white,
+                  activeTrackColor: AppColors.primaria,
+                  onChanged: (v) => setState(() => _usarRecompensa = v),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AppColors.fundo,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.borda),
+          ),
+          child: Column(
+            children: [
+              _LinhaResumo(rotulo: 'Cliente', valor: widget.perfil.nome),
+              const Divider(height: 18, color: AppColors.divisor),
+              _LinhaResumo(rotulo: 'Unidade', valor: _unidade?.nome ?? '—'),
+              const Divider(height: 18, color: AppColors.divisor),
+              _LinhaResumo(
+                rotulo: 'Serviço',
+                valor: _servico == null
+                    ? '—'
+                    : '${_servico!.nome}${_comCombo ? ' + Auriculoterapia' : ''}'
+                        ' (${duracaoTexto(duracao)})',
+              ),
+              const Divider(height: 18, color: AppColors.divisor),
+              _LinhaResumo(
+                rotulo: 'Data e horário',
+                valor: _horario == null
+                    ? 'Escolha um horário'
+                    : '${dataCurta(_data)} · ${horaDeMinutos(_horario!)}',
+                apagado: _horario == null,
+              ),
+              const Divider(height: 18, color: AppColors.divisor),
+              _LinhaResumo(
+                rotulo: 'Terapeuta',
+                valor: _terapeuta?.nome ??
+                    (_horario == null ? '—' : 'Escolha um terapeuta'),
+                apagado: _terapeuta == null,
+              ),
+              const Divider(height: 18, color: AppColors.divisor),
+              if (_usarRecompensa) ...[
+                _LinhaResumo(
+                  rotulo: 'Valor tabela',
+                  valor: _reais(_precoOriginal),
+                  riscado: true,
+                ),
+                const SizedBox(height: 6),
+              ],
+              _LinhaResumo(
+                rotulo: 'Valor final',
+                valor: '${_reais(_precoFinal)}'
+                    '${_usarRecompensa ? ' (gratuito · 8 selos)' : ''}',
+                destaque: true,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+        BotaoPrimario(
+          rotulo: _salvando
+              ? 'Confirmando agendamento...'
+              : (_usarRecompensa
+                  ? 'Confirmar agendamento gratuito'
+                  : 'Confirmar agendamento'),
+          icone: Icons.check_circle_outline_rounded,
+          carregando: _salvando,
+          aoPressionar: pronto ? _confirmarAgendamento : null,
+        ),
+        if (!pronto) ...[
+          const SizedBox(height: 8),
+          Text(
+            _horario == null
+                ? 'Escolha um horário para continuar.'
+                : 'Escolha o terapeuta para continuar.',
+            textAlign: TextAlign.center,
+            style: AppText.s(12, cor: AppColors.textoSuave),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Tela mostrada no lugar do formulário depois que o agendamento é gravado.
+class _ConfirmacaoAgendamento extends StatelessWidget {
+  const _ConfirmacaoAgendamento({
+    super.key,
+    required this.agendamento,
+    required this.aoNovoAgendamento,
+    this.aoVerHistorico,
+  });
+
+  final _AgendamentoFeito agendamento;
+  final VoidCallback aoNovoAgendamento;
+  final VoidCallback? aoVerHistorico;
+
+  @override
+  Widget build(BuildContext context) {
+    final a = agendamento;
+    final fim = a.inicio.add(Duration(minutes: a.duracao));
+    return Container(
+      padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
+      decoration: BoxDecoration(
+        color: AppColors.superficie,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: AppColors.borda),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0.6, end: 1),
+              duration: const Duration(milliseconds: 450),
+              curve: Curves.easeOutBack,
+              builder: (_, escala, filho) =>
+                  Transform.scale(scale: escala, child: filho),
+              child: Container(
+                width: 84,
+                height: 84,
+                decoration: const BoxDecoration(
+                  color: AppColors.primariaSuave,
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: Container(
+                  width: 60,
+                  height: 60,
+                  decoration: const BoxDecoration(
+                    color: AppColors.primaria,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.check_rounded,
+                      size: 36, color: AppColors.sobrePrimaria),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+          Text(
+            'Agendamento Confirmado',
+            textAlign: TextAlign.center,
+            style: AppText.s(24,
+                peso: FontWeight.w700, altura: 30, espacamento: -0.3),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Sua sessão está marcada. Você pode acompanhar ou cancelar em '
+            'Meu histórico.',
+            textAlign: TextAlign.center,
+            style: AppText.s(14, altura: 20, cor: AppColors.textoSuave),
+          ),
+          const SizedBox(height: 24),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: AppColors.fundo,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.borda),
+            ),
+            child: Column(
+              children: [
+                _LinhaResumo(rotulo: 'Serviço', valor: a.servico),
+                const Divider(height: 18, color: AppColors.divisor),
+                _LinhaResumo(
+                  rotulo: 'Data',
+                  valor: dataPorExtenso(a.inicio),
+                ),
+                const Divider(height: 18, color: AppColors.divisor),
+                _LinhaResumo(
+                  rotulo: 'Horário',
+                  valor: '${hora(a.inicio)} – ${hora(fim)} · '
+                      '${duracaoTexto(a.duracao)}',
+                ),
+                const Divider(height: 18, color: AppColors.divisor),
+                _LinhaResumo(rotulo: 'Unidade', valor: a.unidade),
+                const Divider(height: 18, color: AppColors.divisor),
+                _LinhaResumo(rotulo: 'Terapeuta', valor: a.terapeuta),
+                const Divider(height: 18, color: AppColors.divisor),
+                _LinhaResumo(
+                  rotulo: 'Valor',
+                  valor: a.gratuito
+                      ? 'Gratuito (Clube Rokuzen)'
+                      : _reais(a.valor),
+                  destaque: true,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 24),
+          BotaoPrimario(
+            rotulo: 'Realizar novo agendamento',
+            icone: Icons.add_rounded,
+            aoPressionar: aoNovoAgendamento,
+          ),
+          if (aoVerHistorico != null) ...[
+            const SizedBox(height: 10),
+            BotaoSecundario(
+              rotulo: 'Ver meu histórico',
+              aoPressionar: aoVerHistorico,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _CartaoTerapeuta extends StatelessWidget {
+  const _CartaoTerapeuta({
+    required this.terapeuta,
+    required this.selecionado,
+    required this.aoTocar,
+  });
+
+  final AgendaTerapeuta terapeuta;
+  final bool selecionado;
+  final VoidCallback aoTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = terapeuta;
+    return Semantics(
+      button: true,
+      selected: selecionado,
+      child: Material(
+        color: selecionado ? AppColors.primariaSuave : AppColors.fundo,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(
+            color: selecionado ? AppColors.primariaForte : AppColors.borda,
+            width: selecionado ? 1.5 : 1,
+          ),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: aoTocar,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                AvatarIniciais(iniciais: iniciais(t.nome), tamanho: 40),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(t.nome,
+                          style: AppText.s(15, peso: FontWeight.w700)),
+                      if (t.inicio != null && t.fim != null)
+                        Text(
+                          'Atende das ${horaDeMinutos(t.inicio!)} às '
+                          '${horaDeMinutos(t.fim!)}',
+                          style: AppText.s(12, cor: AppColors.textoSuave),
+                        ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  selecionado
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_off_rounded,
+                  color:
+                      selecionado ? AppColors.primariaForte : AppColors.contorno,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Mensagem extends StatelessWidget {
+  const _Mensagem({required this.icone, required this.texto});
+  final IconData icone;
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.fundo,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.borda),
+      ),
+      child: Row(
+        children: [
+          Icon(icone, color: AppColors.textoSuave),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(texto,
+                style: AppText.s(13, altura: 18, cor: AppColors.textoSuave)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AvisoErro extends StatelessWidget {
+  const _AvisoErro({required this.texto});
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.erroFundo,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.error_outline_rounded, color: AppColors.erro),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              texto,
+              style: AppText.s(13,
+                  peso: FontWeight.w600, cor: AppColors.erroTexto),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -994,6 +1282,7 @@ class _LinhaResumo extends StatelessWidget {
     required this.valor,
     this.destaque = false,
     this.riscado = false,
+    this.apagado = false,
   });
 
   final String rotulo;
@@ -1001,27 +1290,40 @@ class _LinhaResumo extends StatelessWidget {
   final bool destaque;
   final bool riscado;
 
+  /// Valor ainda não escolhido (texto mais claro).
+  final bool apagado;
+
   @override
   Widget build(BuildContext context) {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          rotulo,
-          style: AppText.s(
-            13,
-            peso: destaque ? FontWeight.w700 : FontWeight.w500,
-            cor: AppColors.textoSuave,
+        SizedBox(
+          width: 120,
+          child: Text(
+            rotulo,
+            style: AppText.s(
+              13,
+              altura: 20,
+              peso: destaque ? FontWeight.w700 : FontWeight.w500,
+              cor: AppColors.textoSuave,
+            ),
           ),
         ),
-        const Spacer(),
-        Flexible(
+        const SizedBox(width: 12),
+        Expanded(
           child: Text(
             valor,
             textAlign: TextAlign.right,
             style: AppText.s(
               destaque ? 15 : 14,
-              peso: FontWeight.w700,
-              cor: destaque ? AppColors.primariaEscura : AppColors.texto,
+              altura: 20,
+              peso: apagado ? FontWeight.w500 : FontWeight.w700,
+              cor: apagado
+                  ? AppColors.placeholder
+                  : destaque
+                      ? AppColors.primariaEscura
+                      : AppColors.texto,
               decoracao: riscado ? TextDecoration.lineThrough : null,
             ),
           ),

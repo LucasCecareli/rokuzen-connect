@@ -12,6 +12,7 @@ import '../../widgets/campos.dart';
 import '../../widgets/componentes.dart';
 import '../../widgets/decoracao.dart';
 import '../../widgets/responsivo.dart';
+import 'folha_criar_conta.dart';
 import 'folha_esqueci_senha.dart';
 
 enum _Estado { ocioso, carregando, sucesso, erro }
@@ -224,6 +225,17 @@ class _TelaLoginState extends State<TelaLogin> {
     );
   }
 
+  /// "Criar conta" (só clientes): depois de criar, já entra na conta.
+  Future<void> _criarConta() async {
+    if (_ocupado) return;
+    final conta = await abrirCriarConta(context);
+    if (conta == null || !mounted) return;
+    _login.text = conta.login;
+    _senha.text = conta.senha;
+    _limparErros();
+    await _entrar();
+  }
+
   @override
   Widget build(BuildContext context) {
     final erroGeral = _estado == _Estado.erro;
@@ -428,7 +440,7 @@ class _TelaLoginState extends State<TelaLogin> {
           Text('Bem-vindo(a)', style: AppText.tituloTela()),
           const SizedBox(height: 8),
           Text(
-            'Acesse sua conta de terapeuta',
+            'Entre com sua conta de terapeuta ou cliente',
             style: AppText.s(15, altura: 24, cor: AppColors.textoSuave),
           ),
           if (erroGeral) ...[
@@ -524,6 +536,25 @@ class _TelaLoginState extends State<TelaLogin> {
           ),
           const SizedBox(height: 16),
           _botaoEntrar(),
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              const Expanded(child: Divider(color: AppColors.divisor)),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Text(
+                  'Cliente Rokuzen?',
+                  style: AppText.s(13, cor: AppColors.textoSuave),
+                ),
+              ),
+              const Expanded(child: Divider(color: AppColors.divisor)),
+            ],
+          ),
+          const SizedBox(height: 12),
+          BotaoSecundario(
+            rotulo: 'Criar minha conta',
+            aoPressionar: _ocupado ? null : _criarConta,
+          ),
         ],
       ),
     );

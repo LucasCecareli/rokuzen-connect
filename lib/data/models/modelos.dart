@@ -170,6 +170,23 @@ class TurnoRokuzen {
     return null;
   }
 
+  /// Turno padrão ou, se não for um deles, um turno especial definido pela
+  /// administração (ex.: 7h às 13h).
+  static TurnoRokuzen qualquer(int inicio, int fim) =>
+      de(inicio, fim) ??
+      TurnoRokuzen(
+        inicio < 12 * 60
+            ? 'Manhã'
+            : inicio < 16 * 60
+                ? 'Tarde'
+                : 'Noite',
+        inicio,
+        fim,
+      );
+
+  /// Um dos três turnos padrão da Rokuzen.
+  bool get padrao => de(inicio, fim) != null;
+
   int get horas => (fim - inicio) ~/ 60;
   String get faixa => '${horaDeMinutos(inicio)} – ${horaDeMinutos(fim)}';
 }
