@@ -12,6 +12,8 @@
 .swiftpm/
 migrate_working_dir/
 backend/.env
+backend/.env.*
+.netlify/
 # IntelliJ related
 *.iml
 *.ipr

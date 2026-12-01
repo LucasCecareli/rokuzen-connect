@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -15,7 +16,7 @@ class ApiException implements Exception {
 
 /// Chamadas HTTP ao backend do grupo (JSON, com tempo limite).
 abstract final class ApiCliente {
-  static const _tempoLimite = Duration(seconds: 45);
+  static const _tempoLimite = Duration(seconds: 70);
 
   /// Id do administrador logado (enviado nas rotas /admin/*).
   static String? adminId;
@@ -61,9 +62,13 @@ abstract final class ApiCliente {
     final http.Response resposta;
     try {
       resposta = await requisicao().timeout(_tempoLimite);
+    } on TimeoutException {
+      throw const ApiException(
+        'O servidor está iniciando e demorou para responder. Aguarde alguns segundos e tente novamente.',
+      );
     } catch (_) {
       throw const ApiException(
-        'Sem conexão com o servidor. Verifique se o backend está ligado.',
+        'Sem conexão com o servidor. Verifique sua internet e tente novamente.',
       );
     }
 
