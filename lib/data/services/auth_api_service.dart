@@ -1,12 +1,34 @@
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
 import '../../core/app_config.dart';
 
+class AuthConexaoException implements Exception {
+  const AuthConexaoException(this.mensagem);
+  final String mensagem;
+
+  @override
+  String toString() => mensagem;
+}
+
 class AuthApiService {
   static String get baseUrl => AppConfig.apiBaseUrl;
+
+  /// Acorda silenciosamente o backend hospedado (plano gratuito do Render
+  /// pode hibernar após inatividade) enquanto o usuário digita login e senha.
+  static Future<void> aquecerServidor() async {
+    if (AppConfig.modoDemonstracao) return;
+    try {
+      await http
+          .get(Uri.parse('$baseUrl/health'))
+          .timeout(const Duration(seconds: 70));
+    } catch (_) {
+      // Silencioso: apenas um aquecimento oportunista.
+    }
+  }
 
   Future<Map<String, dynamic>> autenticar({
     required String login,
@@ -96,7 +118,7 @@ class AuthApiService {
               'senha': senha,
             }),
           )
-          .timeout(const Duration(seconds: 45));
+          .timeout(const Duration(seconds: 70));
 
       final dados = jsonDecode(response.body);
 
@@ -115,13 +137,31 @@ class AuthApiService {
         };
       }
 
-      throw Exception('Falha na autenticação. Código: ${response.statusCode}');
-    } catch (erro) {
-      if (erro is FormatException) {
-        throw Exception('A API retornou uma resposta inválida.');
+      if (response.statusCode == 502 ||
+          response.statusCode == 503 ||
+          response.statusCode == 504) {
+        throw const AuthConexaoException(
+          'O servidor está iniciando após um período de inatividade. Aguarde alguns segundos e toque em Entrar novamente.',
+        );
       }
 
+      throw AuthConexaoException(
+        'O servidor respondeu com erro (${response.statusCode}). Tente novamente em instantes.',
+      );
+    } on TimeoutException {
+      throw const AuthConexaoException(
+        'O servidor demorou para responder porque está iniciando. Aguarde alguns segundos e tente novamente.',
+      );
+    } on AuthConexaoException {
       rethrow;
+    } on FormatException {
+      throw const AuthConexaoException(
+        'O servidor está inicializando e ainda não retornou uma resposta válida. Tente novamente em alguns segundos.',
+      );
+    } catch (_) {
+      throw const AuthConexaoException(
+        'Sem conexão com o servidor. Verifique sua internet ou aguarde o servidor iniciar e tente novamente.',
+      );
     }
   }
 }

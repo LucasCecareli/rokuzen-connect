@@ -59,6 +59,8 @@ class _TelaLoginState extends State<TelaLogin> {
   void initState() {
     super.initState();
     _carregarPreferencias();
+    // Acorda o backend hospedado (plano gratuito) enquanto o usuário digita.
+    AuthApiService.aquecerServidor();
   }
 
   Future<void> _carregarPreferencias() async {
@@ -201,11 +203,17 @@ class _TelaLoginState extends State<TelaLogin> {
           _estado = _Estado.erro;
         });
       }
+    } on AuthConexaoException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _mensagemErro = e.mensagem;
+        _estado = _Estado.erro;
+      });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _mensagemErro =
-            'Não foi possível autenticar. Verifique suas credenciais e a conexão com o servidor.';
+            'Não foi possível conectar ao servidor. Verifique sua internet ou aguarde o servidor iniciar.';
         _estado = _Estado.erro;
       });
     }
